@@ -4,7 +4,9 @@ let history = JSON.parse(localStorage.getItem('db_history') || '[]');
 let lastCallId = null;
 
 function tok() { return $('#adminToken').value || localStorage.getItem('db_admin') || ''; }
-$('#adminToken').addEventListener('change', (e) => localStorage.setItem('db_admin', e.target.value));
+const saveToken = (e) => { localStorage.setItem('db_admin', e.target.value); refresh(); };
+$('#adminToken').addEventListener('change', saveToken);
+$('#adminToken').addEventListener('input', saveToken);
 $('#adminToken').value = localStorage.getItem('db_admin') || '';
 
 async function api(path, opts = {}) {

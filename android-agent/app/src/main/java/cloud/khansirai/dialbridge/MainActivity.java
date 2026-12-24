@@ -63,6 +63,10 @@ public class MainActivity extends Activity {
         Button btnPair = findViewById(R.id.btnStart);
         Button btnStop = findViewById(R.id.btnStop);
         Button btnBattery = findViewById(R.id.btnBattery);
+        Button btnDefaultDialer = findViewById(R.id.btnDefaultDialer);
+        if (btnDefaultDialer != null) {
+            btnDefaultDialer.setOnClickListener(v -> requestDefaultDialerRole());
+        }
 
         btnPair.setOnClickListener(v -> pairAndStart());
         btnStop.setOnClickListener(v -> {
@@ -162,6 +166,37 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent); else startService(intent);
         } catch (Exception e) {
             Toast.makeText(this, "Service shuru nahi hui: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void requestDefaultDialerRole() {
+        try {
+            android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+            if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER)
+                    && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)) {
+                Intent intent = rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER);
+                startActivityForResult(intent, 9);
+                AgentService.log(this, "Default Phone App banane ka dialog khola");
+                return;
+            }
+        } catch (Exception e) {
+            AgentService.log(this, "RoleManager fail: " + e.getMessage());
+        }
+        // Fallback: system default-apps settings.
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        } catch (Exception e) {
+            Toast.makeText(this, "Settings > Apps > Default apps > Phone app > DialBridge Agent select karo", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 9) {
+            AgentService.log(this, resultCode == RESULT_OK ? "DialBridge DEFAULT PHONE APP ban gaya!" : "Default phone app nahi bana (user ne mana kiya)");
+            Toast.makeText(this, resultCode == RESULT_OK ? "Default Phone App set ho gaya!" : "Default phone app set nahi hua", Toast.LENGTH_LONG).show();
+            refreshUi();
         }
     }
 

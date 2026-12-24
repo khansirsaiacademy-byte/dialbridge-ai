@@ -54,6 +54,10 @@
     <Button android:id="@+id/btnBattery" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp" android:text="Battery exception do (zaroori hai)" />
 
+    <Button android:id="@+id/btnDefaultDialer" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:backgroundTint="#2F6BFF" android:textColor="#FFFFFF"
+        android:text="DialBridge ko Default Phone App banao (call ke liye zaroori)" android:textStyle="bold" />
+
     <TextView android:id="@+id/statusText" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:text="Status: band hai" android:textColor="#FFFFFF"
         android:textSize="15sp" android:textStyle="bold" />

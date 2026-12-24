@@ -15,9 +15,11 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
 import android.telephony.SmsManager;
@@ -183,12 +185,15 @@ public class AgentService extends Service {
                     return;
                 }
                 currentCallId = callId; currentJobId = jobId; callStartMs = System.currentTimeMillis(); wasOffhook = false;
-                Intent intent = new Intent(Intent.ACTION_CALL);
-                intent.setData(Uri.parse("tel:" + Uri.encode(number)));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-                log(this, "SIM se call lagayi: " + number);
-                reportResult(this, jobId, true, "calling", callId, 0, "calling");
+                prefs(this).edit().putInt("currentCallId", callId).putInt("currentJobId", jobId)
+                        .putLong("callStartMs", callStartMs).apply();
+                String dialResult = placeCallViaTelecom(number, payload.optInt("simSlot", 1));
+                log(this, "CALL " + number + ": " + dialResult);
+                if (dialResult.startsWith("OK")) {
+                    reportResult(this, jobId, true, dialResult, callId, 0, "calling");
+                } else {
+                    reportResult(this, jobId, false, dialResult, callId, 0, "failed");
+                }
             } else if ("END_CALL".equals(type)) {
                 boolean ok = false; String detail = "";
                 try {
@@ -220,7 +225,44 @@ public class AgentService extends Service {
         }
     }
 
-    private void reportResult(Context ctx, int jobId, boolean ok, String detail, int callId, long durationSec, String status) {
+    /**
+     * Places the call through TelecomManager (works from a background service,
+     * unlike starting the dialer Activity which Android 10+/ColorOS blocks).
+     * Requires DialBridge to be the default phone app for full reliability.
+     * Falls back to an ACTION_CALL intent if TelecomManager rejects the call.
+     */
+    private String placeCallViaTelecom(String number, int simSlot) {
+        Uri uri = Uri.parse("tel:" + Uri.encode(number));
+        try {
+            TelecomManager tm = (TelecomManager) getSystemService(TELECOM_SERVICE);
+            if (tm == null) return "FAIL TelecomManager nahi mila";
+            Bundle extras = new Bundle();
+            try {
+                java.util.List<PhoneAccountHandle> accounts = tm.getCallCapablePhoneAccounts();
+                if (accounts != null && accounts.size() >= simSlot && simSlot >= 1) {
+                    extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accounts.get(simSlot - 1));
+                }
+            } catch (Exception ignored) {}
+            tm.placeCall(uri, extras);
+            return "OK TelecomManager.placeCall se call lagi (SIM " + simSlot + ")";
+        } catch (SecurityException se) {
+            log(this, "placeCall SecurityException (default phone app chahiye hoga): " + se.getMessage());
+        } catch (Exception e) {
+            log(this, "placeCall fail: " + e.getMessage());
+        }
+        // Fallback: dialer intent (works when app is in foreground / default dialer).
+        try {
+            Intent intent = new Intent(Intent.ACTION_CALL);
+            intent.setData(uri);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            return "OK ACTION_CALL intent fallback se call lagi";
+        } catch (Exception e) {
+            return "FAIL call nahi lagi: " + e.getMessage() + " | DialBridge ko Default Phone App banao";
+        }
+    }
+
+    public static void reportResult(Context ctx, int jobId, boolean ok, String detail, int callId, long durationSec, String status) {
         try {
             SharedPreferences p = prefs(ctx);
             String base = trimSlash(p.getString("serverUrl", ""));

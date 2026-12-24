@@ -1,0 +1,28 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace "cloud.khansirai.dialbridge"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "cloud.khansirai.dialbridge"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0.0"
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+}
+

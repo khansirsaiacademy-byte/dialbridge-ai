@@ -1,0 +1,28 @@
+services:
+  dialbridge-ai:
+    build: .
+    container_name: dialbridge-ai
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      # Set a long random admin token in production (Coolify -> Environment Variables).
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+      # Optional: enables automatic AI replies via OpenRouter.
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      AI_MODEL: "${AI_MODEL:-openai/gpt-4o-mini}"
+      PUBLIC_URL: "${PUBLIC_URL:-https://calling.khansirai.cloud}"
+      DB_PATH: "/app/data/dialbridge.db"
+    volumes:
+      - dialbridge-data:/app/data
+    ports:
+      - "3000:3000"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dialbridge-ai.rule=Host(`calling.khansirai.cloud`)"
+      - "traefik.http.routers.dialbridge-ai.entrypoints=websecure"
+      - "traefik.http.routers.dialbridge-ai.tls.certresolver=letsencrypt"
+      - "traefik.http.services.dialbridge-ai.loadbalancer.server.port=3000"
+
+volumes:
+  dialbridge-data:

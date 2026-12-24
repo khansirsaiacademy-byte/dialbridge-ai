@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DialBridge AI — Bulk SIM Calling</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">📞 DialBridge <span>AI</span></div>
+  <div class="head-actions">
+    <input id="adminToken" type="password" placeholder="Admin token (if set on server)">
+    <span id="connBadge" class="badge">…</span>
+  </div>
+</header>
+<div class="layout">
+  <nav>
+    <button data-tab="dialer" class="active">☎ Dialer</button>
+    <button data-tab="queue">☰ Bulk Call Queue</button>
+    <button data-tab="ai">✨ AI Voice Agent</button>
+    <button data-tab="sms">✉ SMS</button>
+    <button data-tab="logs">↺ Call Log</button>
+    <button data-tab="guide">📖 Connection Guide</button>
+  </nav>
+
+  <main>
+    <section id="tab-dialer" class="panel">
+      <h2>Single AI Call</h2>
+      <div class="row">
+        <input id="callNumber" placeholder="Phone number, e.g. 9876543210">
+        <input id="callName" placeholder="Name (optional)">
+        <select id="callSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
+        <button id="callBtn" class="primary">Call via SIM</button>
+        <button id="endBtn" class="danger">End call</button>
+      </div>
+      <p class="hint">Call aapke Android phone ki SIM se jayegi. Phone pe DialBridge Agent app paired + online hona chahiye.</p>
+      <div class="card">
+        <h3>📱 Pair Android APK</h3>
+        <p id="pairInfo">Pairing banane ke liye neeche button dabayein. Phir phone app mein Server URL, Room ID aur 6-digit code daalein.</p>
+        <button id="pairBtn" class="primary">Create pairing code</button>
+        <div id="pairBox" hidden>
+          <p><b>Server URL:</b> <code id="srvUrl"></code></p>
+          <p><b>Room ID:</b> <code id="roomId"></code></p>
+          <p><b>Pairing code:</b> <code id="pairCode" class="big"></code> <small>(10 minute valid)</small></p>
+          <p class="hint">APK download: <a href="/downloads/dialbridge-agent.apk">dialbridge-agent.apk</a> — agar file server par nahi hai to <code>android-agent/</code> folder se build karein (README dekhein).</p>
+        </div>
+      </div>
+      <div id="rooms"></div>
+    </section>
+
+    <section id="tab-queue" class="panel" hidden>
+      <h2>Bulk AI Calling Queue</h2>
+      <p class="hint">Ek line mein ek number paste karein. Naam chahiye to <code>number, naam</code> format use karein.</p>
+      <textarea id="queueNumbers" rows="8" placeholder="9876543210&#10;9876543211, Rakesh&#10;9876543212, Priya"></textarea>
+      <div class="row">
+        <label>Delay (sec) <input id="qDelay" type="number" value="5" style="width:70px"></label>
+        <label>Ring timeout (sec) <input id="qRing" type="number" value="35" style="width:70px"></label>
+        <label>Max duration (sec) <input id="qMax" type="number" value="180" style="width:80px"></label>
+        <select id="qSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
+        <button id="queueBtn" class="primary">Add to Queue</button>
+      </div>
+      <div id="queueList"></div>
+    </section>
+
+    <section id="tab-ai" class="panel" hidden>
+      <h2>AI Voice Agent (OpenRouter)</h2>
+      <p class="hint" id="aiMode">AI mode check ho raha hai…</p>
+      <label>System prompt<textarea id="aiPrompt" rows="4">You are HANNAH (AI), a polite Indian business phone assistant. Speak Hinglish (Hindi in Roman script + English). Keep replies short, 1-2 sentences. Wartime call jaisa natural rakho.</textarea></label>
+      <label>Opening greeting<input id="aiGreeting" value="[warmly] Hello! Kaise hai Aap?"></label>
+      <div class="card">
+        <h3>Live Conversation</h3>
+        <div id="transcript"></div>
+        <div class="row">
+          <input id="callerText" placeholder="Caller ne kya kaha? (type karein ya mic button)">
+          <button id="micBtn">🎤 Mic (caller awaaz)</button>
+          <button id="aiReplyBtn" class="primary">AI jawab banao</button>
+        </div>
+        <div class="row">
+          <input id="manualReply" placeholder="Manual reply (operator khud bole)">
+          <button id="sayBtn">🔊 Bolke bhejo (TTS)</button>
+        </div>
+        <p class="hint">Mic: browser ka SpeechRecognition phone ke speaker ki awaaz sunega (Chrome). Agar sirf manual mode hai to caller ki baat type karke AI/operator reply TTS se phone speaker tak suna sakte hain — phone ko computer ke paas rakhein ya USB/wired audio lagayein. Yehi limitation video wale setup ki bhi hai: Android SIM call ki andar ki awaaz directly app ko nahi milti.</p>
+      </div>
+    </section>
+
+    <section id="tab-sms" class="panel" hidden>
+      <h2>SMS bhejo</h2>
+      <div class="row">
+        <input id="smsNumber" placeholder="Number">
+        <input id="smsText" placeholder="Message" style="flex:2">
+        <button id="smsBtn" class="primary">Send SMS via SIM</button>
+      </div>
+      <div id="smsList"></div>
+    </section>
+
+    <section id="tab-logs" class="panel" hidden>
+      <h2>Call Log</h2>
+      <div id="callList"></div>
+    </section>
+
+    <section id="tab-guide" class="panel" hidden>
+      <h2>Connection Guide</h2>
+      <ol>
+        <li>Server chalao: <code>npm start</code> (ya Coolify pe Docker deploy).</li>
+        <li>Upar <b>Create pairing code</b> dabao.</li>
+        <li>Phone mein <b>DialBridge Agent</b> APK install karo, permissions do, Server URL + Room ID + Code daal ke <b>Pair &amp; Start</b> dabao.</li>
+        <li>Phone settings mein Battery Optimization <b>off</b> karo, warna Vivo/Oppo jaise phone app ko band kar dete hain.</li>
+        <li>AI ke liye server pe <code>OPENROUTER_API_KEY</code> set karo (Coolify env mein). Bina key ke operator manual mode chalega.</li>
+        <li>Bulk call se pehle numbers ki consent/DND check karo — TRAI rules ka palan karna zaroori hai.</li>
+      </ol>
+      <h3>API</h3>
+      <pre>POST /api/pairing            -> { roomId, pairingCode }
+POST /api/device/pair       { roomId, pairingCode, deviceName }
+GET  /api/device/jobs       (x-room-id, x-device-token)
+POST /api/calls             { roomId, number, simSlot }
+POST /api/queue/bulk        { roomId, numbersText, simSlot, delaySec }
+POST /api/sms               { roomId, number, message }
+POST /api/ai/reply          { transcript, history, systemPrompt }
+GET  /health</pre>
+    </section>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

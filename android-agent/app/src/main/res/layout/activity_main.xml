@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0A2138"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="DialBridge Agent"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Is phone ki SIM se bulk calls aur SMS bhejne ke liye server se pair karo. Phone ON + internet + charging par rakho."
+        android:textColor="#A8BED2"
+        android:textSize="14sp" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="18dp" android:text="Server URL" android:textColor="#F0A832"
+        android:textSize="13sp" android:textStyle="bold" />
+    <EditText android:id="@+id/serverUrlInput" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:inputType="textUri" android:singleLine="true"
+        android:text="https://calling.khansirai.cloud"
+        android:textColor="#FFFFFF" android:textColorHint="#8AA0B4" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="14dp" android:text="Room ID (dashboard se pairing banane par milega)" android:textColor="#F0A832"
+        android:textSize="13sp" android:textStyle="bold" />
+    <EditText android:id="@+id/roomIdInput" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:inputType="text" android:singleLine="true" android:hint="e.g. a1b2c3d4"
+        android:textColor="#FFFFFF" android:textColorHint="#8AA0B4" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="14dp" android:text="6-digit pairing code" android:textColor="#F0A832"
+        android:textSize="13sp" android:textStyle="bold" />
+    <EditText android:id="@+id/codeInput" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:inputType="numberPassword" android:singleLine="true" android:hint="e.g. 572018"
+        android:textColor="#FFFFFF" android:textColorHint="#8AA0B4" />
+
+    <Button android:id="@+id/btnStart" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="20dp" android:backgroundTint="#F0A832"
+        android:text="Pair &amp; Start Agent" android:textColor="#1C1503" android:textStyle="bold" />
+
+    <Button android:id="@+id/btnStop" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="Stop Agent" />
+
+    <Button android:id="@+id/btnBattery" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="Battery exception do (zaroori hai)" />
+
+    <TextView android:id="@+id/statusText" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:text="Status: band hai" android:textColor="#FFFFFF"
+        android:textSize="15sp" android:textStyle="bold" />
+
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:text="Log (kya ho raha hai):" android:textColor="#F0A832"
+        android:textSize="13sp" android:textStyle="bold" />
+
+    <ScrollView android:id="@+id/logScroll" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_marginTop="6dp" android:layout_weight="1">
+        <TextView android:id="@+id/logText" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:fontFamily="monospace" android:text="" android:textColor="#CFE3F2" android:textSize="12sp" />
+    </ScrollView>
+</LinearLayout>

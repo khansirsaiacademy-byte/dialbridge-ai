@@ -1,0 +1,14 @@
+{
+  "name": "dialbridge-ai",
+  "version": "1.0.0",
+  "description": "Open-source bulk SIM calling dashboard + Android agent + AI voice assistant bridge. Self-hosted (Docker/Coolify).",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

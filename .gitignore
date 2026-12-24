@@ -1,0 +1,9 @@
+node_modules/
+data/
+.env
+*.db
+*.log
+android-agent/app/build/
+android-agent/build/
+android-agent/.gradle/
+android-agent/local.properties

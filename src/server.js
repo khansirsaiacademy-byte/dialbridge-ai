@@ -112,13 +112,13 @@ async function aiReply({ transcript, history = [], systemPrompt = '', greeting =
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json' };
-function serveStatic(res, urlPath) {
+function serveStatic(req, res, urlPath) {
   const file = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
   const full = join(ROOT, 'public', file);
   if (!full.startsWith(join(ROOT, 'public')) || !existsSync(full)) return json(res, 404, { error: 'not found' });
   const body = readFileSync(full);
-  res.writeHead(200, { 'Content-Type': MIME[extname(full)] || 'application/octet-stream' });
-  res.end(body);
+  res.writeHead(200, { 'Content-Type': MIME[extname(full)] || 'application/octet-stream', 'Content-Length': body.length });
+  res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -263,7 +263,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/device/ping') return json(res, 200, { ok: true, roomId });
   }
 
-  if (req.method === 'GET') return serveStatic(res, p);
+  if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res, p);
   return json(res, 404, { error: 'not found' });
 });
 

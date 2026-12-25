@@ -681,7 +681,7 @@ async function saveAiSettings(show = true) {
 $('#aiSaveBtn')?.addEventListener('click', () => saveAiSettings(true));
 $('#aiSaveOrder')?.addEventListener('click', () => saveAiSettings(true));
 $('#aiPreviewVoice')?.addEventListener('click', () => {
-  const text = $('#aiGreeting').value || 'Namaskar! Main Khan Sir AI Bridge ki AI assistant bol rahi hoon.';
+  const text = $('#aiGreeting').value || 'Namaskar! Main Khan Sir\'s AI Academy ki AI assistant bol rahi hoon.';
   speak(text, $('#aiVoiceLanguage').value);
 });
 $('#emotionChips')?.addEventListener('click', (e) => {

@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
             p.edit().putBoolean("enabled", false).putBoolean("running", false).apply();
             stopService(new Intent(this, AgentService.class));
             AgentService.log(this, "User ne agent band kiya");
-            Toast.makeText(this, "Khan Sir AI Bridge band ho gaya", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Khan Sir's AI Academy Bridge band ho gaya", Toast.LENGTH_SHORT).show();
             refreshUi();
         });
         btnBattery.setOnClickListener(v -> openBatterySettings());
@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
         } catch (Exception e) {
-            Toast.makeText(this, "Settings > Apps > Default apps > Phone app > Khan Sir AI Bridge select karo", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Settings > Apps > Default apps > Phone app > Khan Sir's AI Academy select karo", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == 9) {
-            AgentService.log(this, resultCode == RESULT_OK ? "Khan Sir AI Bridge DEFAULT PHONE APP ban gaya!" : "Default phone app nahi bana (user ne mana kiya)");
+            AgentService.log(this, resultCode == RESULT_OK ? "Khan Sir's AI Academy DEFAULT PHONE APP ban gaya!" : "Default phone app nahi bana (user ne mana kiya)");
             Toast.makeText(this, resultCode == RESULT_OK ? "Default Phone App set ho gaya!" : "Default phone app set nahi hua", Toast.LENGTH_LONG).show();
             refreshUi();
         }

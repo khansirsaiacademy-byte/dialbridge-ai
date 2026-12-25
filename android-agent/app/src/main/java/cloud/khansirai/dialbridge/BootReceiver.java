@@ -37,7 +37,7 @@ public class BootReceiver extends BroadcastReceiver {
                     for (android.telephony.SmsMessage m : msgs) body.append(m.getMessageBody());
                     ev.put("body", body.toString());
                     AgentService.reportEvent(context, ev);
-                    AgentService.log(context, "Khan Sir AI Bridge pe SMS aaya: " + msgs[0].getOriginatingAddress());
+                    AgentService.log(context, "Khan Sir's AI Academy Bridge pe SMS aaya: " + msgs[0].getOriginatingAddress());
                 }
             } catch (Exception ignored) {}
         }

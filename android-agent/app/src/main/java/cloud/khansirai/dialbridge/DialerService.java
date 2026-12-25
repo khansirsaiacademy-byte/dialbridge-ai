@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * InCallService — makes Khan Sir AI Bridge the default phone app, reports
+ * InCallService — makes Khan Sir's AI Academy Bridge the default phone app, reports
  * real call state to the server (ringing/active/disconnected + duration),
  * forwards caller keypad presses (DTMF) to the server IVR, and drives the
  * in-call screen (mute / speaker / hold / keypad / end call).

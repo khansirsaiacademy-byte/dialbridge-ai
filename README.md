@@ -4,7 +4,7 @@ Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + A
 
 > Production instance: https://calling.khansirai.cloud  
 > Software: **Khan Sir's AI Bridge**  
-> Android App: **Khan Sir AI Bridge**
+> Android App: **Khan Sir's AI Academy** (logo + Academy branding)
 
 ---
 
@@ -34,7 +34,7 @@ Browser Dashboard ──HTTP──► Server (Node, this repo) ──polling job
 ```
 
 1. Dashboard par **Create pairing code** dabao → Server URL + Room ID + 6-digit code milega.
-2. Phone mein **Khan Sir AI Bridge** APK install karo, Server URL + Room ID + code daal ke **Connect** dabao → "Bridge Successful — Connected".
+2. Phone mein **Khan Sir's AI Academy** APK install karo, Server URL + Room ID + code daal ke **Connect** dabao → "Bridge Successful — Connected".
 3. Dashboard se number daal ke **Call via SIM** dabao → phone ki SIM se call jayegi.
 4. Bulk Call Queue mein numbers paste/import karo (CSV/TXT), audio upload karo, auto-cut set karo, Start dabao.
 5. AI Voice Agent tab mein Call with AI dabao, greeting/persona/voice/models set karo; caller text ya mic se aaye to AI jawab + TTS degi.
@@ -78,7 +78,7 @@ cd android-agent
 # Server ke public/downloads/ folder mein copy karke naam khansai-bridge.apk rakhein
 ```
 
-APK version **1.1.0** features:
+APK version **1.1.1** — Khan Sir's AI Academy logo + branding (launcher icon, adaptive icon, splash screen, in-app header, in-call header, notification):
 - Pairing UI: Server URL + Room ID + Code → Connect → "Bridge Successful — Connected", phone status (battery/network/SIM/headset)
 - Foreground polling service, auto restart on boot
 - Dual-SIM SMS (`SmsManager` per subscription) + SIM slot call via `TelecomManager`
@@ -91,7 +91,7 @@ APK version **1.1.0** features:
 ## Branding (Khan Sir's AI Academy / Khan Sir's AI Bridge)
 
 - **Dashboard brand:** Khan Sir's AI Academy Bridge
-- **Android app:** Khan Sir AI Bridge
+- **Android app:** Khan Sir's AI Academy (AI Bridge)
 - **Default server:** `https://calling.khansirai.cloud`
 - **AI agent greet:** "Namaskar! Main Khan Sir's AI Academy ki AI assistant bol rahi hoon..."
 

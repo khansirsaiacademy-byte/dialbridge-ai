@@ -11,22 +11,42 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <ImageView
+            android:id="@+id/brandLogo"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:layout_gravity="center_horizontal"
+            android:src="@drawable/khansir_logo"
+            android:contentDescription="Khan Sir's AI Academy logo" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="📞 Khan Sir AI Bridge"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="Khan Sir's AI Academy"
             android:textColor="#FFFFFF"
-            android:textSize="25sp"
+            android:textSize="24sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Khan Sir's AI Academy"
+            android:gravity="center"
+            android:text="AI BRIDGE · Bulk Calling &amp; SMS"
             android:textColor="#F0A832"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="Khan Sir's AI Academy ka apna bridge calling system — phone ki SIM se bulk calls aur SMS bhejne ke liye server se pair karo. Phone ON + internet + charging par rakho."
+            android:textColor="#A8BED2"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/statusText"
@@ -100,7 +120,7 @@
 
         <Button android:id="@+id/btnDefaultDialer" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="14dp" android:backgroundTint="#2F6BFF" android:textColor="#FFFFFF"
-            android:text="Khan Sir AI Bridge ko Default Phone App banao" android:textStyle="bold" />
+            android:text="Khan Sir's AI Academy ko Default Phone App banao" android:textStyle="bold" />
 
         <Button android:id="@+id/btnBattery" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="6dp" android:text="Battery optimization off karo" />

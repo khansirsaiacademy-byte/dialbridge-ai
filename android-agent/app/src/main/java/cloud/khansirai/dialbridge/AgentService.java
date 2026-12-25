@@ -13,6 +13,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.graphics.BitmapFactory;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
@@ -48,7 +49,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Khan Sir AI Bridge service: long-polls the Khan Sir AI Bridge server for jobs
+ * Khan Sir's AI Academy Bridge service: long-polls the Khan Sir's AI Academy Bridge server for jobs
  * (CALL / END_CALL / SEND_SMS), executes them with this phone's SIM and
  * reports results + call-state events back. Polling keeps it NAT-friendly:
  * the phone only needs outgoing internet, no port forwarding.
@@ -126,8 +127,9 @@ public class AgentService extends Service {
         super.onCreate();
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("Khan Sir AI Bridge chal raha hai")
-                .setContentText("SIM calls/SMS ke liye taiyar — app band mat karo")
+                .setContentTitle("Khan Sir's AI Academy")
+                .setContentText("AI Bridge chal raha hai — SIM calls/SMS ready")
+                .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.drawable.khansir_logo))
                 .setSmallIcon(android.R.drawable.stat_sys_phone_call)
                 .setOngoing(true)
                 .build();
@@ -292,7 +294,7 @@ public class AgentService extends Service {
     /**
      * Places the call through TelecomManager (works from a background service,
      * unlike starting the dialer Activity which Android 10+/ColorOS blocks).
-     * Requires Khan Sir AI Bridge to be the default phone app for full reliability.
+     * Requires Khan Sir's AI Academy Bridge to be the default phone app for full reliability.
      * Falls back to an ACTION_CALL intent if TelecomManager rejects the call.
      */
     private String placeCallViaTelecom(String number, int simSlot) {
@@ -310,7 +312,7 @@ public class AgentService extends Service {
             tm.placeCall(uri, extras);
             return "OK TelecomManager.placeCall se call lagi (SIM " + simSlot + ")";
         } catch (SecurityException se) {
-            log(this, "placeCall SecurityException (Khan Sir AI Bridge ko Default Phone App banao): " + se.getMessage());
+            log(this, "placeCall SecurityException (Khan Sir's AI Academy ko Default Phone App banao): " + se.getMessage());
         } catch (Exception e) {
             log(this, "placeCall fail: " + e.getMessage());
         }
@@ -321,7 +323,7 @@ public class AgentService extends Service {
             startActivity(intent);
             return "OK ACTION_CALL intent fallback se call lagi";
         } catch (Exception e) {
-            return "FAIL call nahi lagi: " + e.getMessage() + " | Khan Sir AI Bridge ko Default Phone App banao";
+            return "FAIL call nahi lagi: " + e.getMessage() + " | Khan Sir's AI Academy ko Default Phone App banao";
         }
     }
 
@@ -512,7 +514,7 @@ public class AgentService extends Service {
 
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Khan Sir AI Bridge", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Khan Sir's AI Academy", NotificationManager.IMPORTANCE_LOW);
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
         }

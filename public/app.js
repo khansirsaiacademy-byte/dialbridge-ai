@@ -757,13 +757,20 @@ function renderAiBulkSummary() {
     <div class="summary-tile"><b>${cachedCalls.filter((c) => c.ai_mode || c.source === 'ai' || c.source === 'ai_bulk').length}</b><span>Recorded AI calls</span></div>`;
 }
 
-function speak(text, langHint = '') {
+let ttsAudio = null;
+let ttsUrl = '';
+let ttsSeq = 0;
+function stopSpeaking() {
+  ttsSeq++;
+  if (ttsAudio) { try { ttsAudio.pause(); } catch {} ttsAudio = null; }
+  if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} ttsUrl = ''; }
+  if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
+}
+function speakBrowser(clean, langHint = '') {
   if (!('speechSynthesis' in window)) return toast('Is browser mein TTS nahi hai');
   speechSynthesis.cancel();
-  const clean = String(text || '').replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
-  if (!clean) return;
-  const u = new SpeechSynthesisUtterance(clean);
   const english = /english/i.test(langHint || '');
+  const u = new SpeechSynthesisUtterance(clean);
   u.lang = english ? 'en-IN' : 'hi-IN';
   const voiceName = $('#aiVoice')?.value || '';
   const voices = speechSynthesis.getVoices();
@@ -771,6 +778,53 @@ function speak(text, langHint = '') {
   if (preferred) u.voice = preferred;
   u.rate = /relaxed/i.test(latencyPreset) ? 0.92 : /fast/i.test(latencyPreset) ? 1.08 : 1.0;
   speechSynthesis.speak(u);
+}
+function edgeVoiceForCall(langHint = '') {
+  const picked = $('#aiVoice')?.value || 'Hannah Female';
+  const english = /english/i.test(langHint || '');
+  const map = {
+    'Hannah Female': english ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+    'Aria Female': 'en-IN-NeerjaNeural',
+    'Nisha Female (Hinglish)': 'hi-IN-SwaraNeural',
+    'Rohan Male (Hinglish)': 'hi-IN-MadhurNeural',
+    'Kabir Male': 'en-IN-PrabhatNeural',
+    'Custom voice': english ? 'en-IN-NeerjaNeural' : 'hi-IN-SwaraNeural',
+  };
+  return map[picked] || 'hi-IN-SwaraNeural';
+}
+async function speak(text, langHint = '') {
+  const clean = String(text || '').replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+  stopSpeaking();
+  const seq = ttsSeq;
+  const voice = edgeVoiceForCall(langHint);
+  const rate = /relaxed/i.test(latencyPreset) ? -6 : /fast/i.test(latencyPreset) ? 8 : 0;
+  try {
+    const r = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-token': tok() },
+      body: JSON.stringify({ text: clean, voice, language: langHint, rate }),
+    });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || ('TTS HTTP ' + r.status));
+    }
+    const blob = await r.blob();
+    if (seq !== ttsSeq) return;
+    if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} }
+    ttsUrl = URL.createObjectURL(blob);
+    const audio = new Audio(ttsUrl);
+    ttsAudio = audio;
+    audio.onended = () => {
+      if (ttsAudio === audio) {
+        ttsAudio = null;
+        if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} ttsUrl = ''; }
+      }
+    };
+    await audio.play();
+  } catch (e) {
+    if (seq === ttsSeq) speakBrowser(clean, langHint);
+  }
 }
 function renderTranscript(items) {
   const el = $('#transcript');
@@ -820,7 +874,7 @@ $('#aiReplyBtn')?.addEventListener('click', async () => {
       pushHistory('ai', j.reply, false);
       speak(j.reply, $('#aiCallLanguage').value);
     } else if (j.mode === 'manual') {
-      toast("Server pe OPENROUTER_API_KEY set nahi hai — Manual reply box se jawab bolo.", 5000);
+      toast("Server pe GROQ_API_KEY ya OPENROUTER_API_KEY set nahi hai — Manual reply box se jawab bolo.", 5000);
     } else {
       toast('AI error: ' + (j.detail || j.mode), 5000);
     }
@@ -868,7 +922,10 @@ async function callWithAi() {
     localStorage.setItem('db_history', '[]');
     renderTranscript([]);
     const greeting = $('#aiGreeting').value.trim();
-    if (greeting) pushHistory('ai', greeting);
+    if (greeting) {
+      pushHistory('ai', greeting);
+      speak(greeting, $('#aiCallLanguage').value);
+    }
     updateAiCallStatusUI({ id: j.callId, number, name: $('#aiCallName').value.trim(), sim_slot: Number($('#aiCallSim').value), status: 'calling', created_at: Date.now(), duration_sec: 0 });
     toast('AI call shuru — callId ' + j.callId);
     refresh();
@@ -1283,7 +1340,13 @@ async function refresh() {
     if ($('#sideMeta')) $('#sideMeta').textContent = primary
       ? `Room ${primary.room_id} · SIM ${primary.sim_count || '?'} · ${primary.network || 'network ?'} · ${primary.battery >= 0 ? primary.battery + '%' : 'battery ?'}`
       : 'Pairing code banao aur phone connect karo';
-    if ($('#aiMode')) $('#aiMode').textContent = s.ai.mode === 'openrouter' ? `AI: OpenRouter (${s.ai.model})` : 'AI: Manual — OPENROUTER_API_KEY not set';
+    if ($('#aiMode')) {
+      const mode = s.ai?.mode || 'manual';
+      const label = mode === 'groq' ? 'Groq' : mode === 'openrouter' ? 'OpenRouter' : 'Manual';
+      $('#aiMode').textContent = mode === 'manual'
+        ? 'AI: Manual — GROQ_API_KEY / OPENROUTER_API_KEY not set'
+        : `AI: ${label} (${s.ai.model})`;
+    }
     if ($('#queueStatePill')) $('#queueStatePill').textContent = s.queueState || 'running';
     if ($('#smsStatePill')) $('#smsStatePill').textContent = s.smsState || 'running';
     if (settings) {

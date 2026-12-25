@@ -8,7 +8,10 @@ services:
       HOST: "0.0.0.0"
       # Set a long random admin token in production (Coolify -> Environment Variables).
       ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
-      # Optional: enables automatic AI replies via OpenRouter.
+      # Free Groq API for AI replies (default provider when key is set)
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GROQ_MODEL: "${GROQ_MODEL:-openai/gpt-oss-120b}"
+      # Optional fallback: OpenRouter
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       AI_MODEL: "${AI_MODEL:-openai/gpt-4o-mini}"
       PUBLIC_URL: "${PUBLIC_URL:-https://calling.khansirai.cloud}"

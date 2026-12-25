@@ -244,7 +244,7 @@
     <!-- ================= AI VOICE AGENT ================= -->
     <section id="tab-ai" class="panel" hidden>
       <div class="panel-head">
-        <div><h2>AI Voice Agent (OpenRouter)</h2><p class="sub">Single &amp; bulk live AI calls with Fish Audio STT/TTS and LLM failover via OpenRouter</p></div>
+        <div><h2>AI Voice Agent (Groq)</h2><p class="sub">Single &amp; bulk live AI calls with Groq free LLM + free Edge Neural TTS and failover</p></div>
         <div class="head-btns"><span id="aiMode" class="pill">checking…</span></div>
       </div>
 
@@ -335,6 +335,7 @@
               <label>Opening greeting
                 <input id="aiGreeting" placeholder="[warmly] Hello! Thanks for picking up...">
               </label>
+              <p class="hint">Free natural voice: Microsoft Edge Neural TTS (Swara Hindi female, Madhur Hindi male, Neerja/Prabhat Indian English) — server se MP3 aata hai, koi API key ya quota nahi. Browser TTS fallback rehta hai.</p>
               <div class="chips" id="emotionChips">
                 <button type="button" data-tag="[warmly]">[warmly]</button>
                 <button type="button" data-tag="[softly]">[softly]</button>
@@ -353,7 +354,7 @@
             </div>
 
             <div class="card">
-              <h3>Models, Latency &amp; Vocabulary <small class="hint">(Add / Delete OpenRouter Models)</small></h3>
+              <h3>Models, Latency &amp; Vocabulary <small class="hint">(Groq primary + fallbacks)</small></h3>
               <label>End-of-speech pause (latency) <span id="latencyValue" class="pill">650ms</span>
                 <div class="latency-row">
                   <button type="button" class="latency-btn" data-preset="fast" data-ms="500">Fast (500ms)</button>
@@ -372,13 +373,14 @@
                 </label>
                 <label>TTS model (text-to-speech)
                   <select id="aiTtsModel">
+                    <option>Edge Neural TTS (free natural — default)</option>
                     <option>Fish Audio S3 Pro</option>
                     <option>Fish Audio S2</option>
                     <option>Browser TTS (free fallback)</option>
                   </select>
                 </label>
               </div>
-              <div class="card-head"><h4>OpenRouter LLM Failover Chain <small class="hint">(Primary → Fallback 3)</small></h4><button id="aiSaveOrder" class="small">Save Order</button></div>
+              <div class="card-head"><h4>LLM Failover Chain <small class="hint">(Groq key active · OpenRouter fallback)</small></h4><button id="aiSaveOrder" class="small">Save Order</button></div>
               <div class="form-grid three">
                 <label>Primary<input id="aiModelPrimary" list="aiModelList" placeholder="openai/gpt-4o-mini"></label>
                 <label>Fallback 1<input id="aiModelFallback1" list="aiModelList" placeholder="Optional"></label>
@@ -672,7 +674,7 @@
             <li>Permissions allow karo + <b>Default Phone App</b> set karo (in-call screen ke liye).</li>
             <li>Battery Optimization <b>off / Unrestricted</b> karo (Vivo/Oppo background app band karte hain).</li>
             <li>Audio: phone ko 3.5mm TRRS / USB-C cable se laptop se jodo; browser Step 5 se input/output device select karo.</li>
-            <li>AI ke liye server env mein <code>OPENROUTER_API_KEY</code> set karo; bina key ke manual operator mode chalega.</li>
+            <li>AI ke liye server env mein <code>GROQ_API_KEY</code> set karo (free Groq API); bina key ke manual operator mode chalega.</li>
             <li>Queue audio upload karo (MP3) → Play delay / auto-cut set karo → Start Queue.</li>
           </ol>
         </div>
@@ -715,7 +717,9 @@ GET  /health</pre>
             <tr><th>Component</th><th>License / role</th></tr>
             <tr><td>Node.js runtime + <code>node:sqlite</code></td><td>MIT · server + embedded database</td></tr>
             <tr><td>Android agent (Java)</td><td>MIT · SIM call/SMS bridge + in-call UI</td></tr>
-            <tr><td>OpenRouter API</td><td>Optional LLM provider (your API key)</td></tr>
+            <tr><td>Groq API (default)</td><td>Free LLM provider for AI replies (<code>GROQ_API_KEY</code>)</td></tr>
+            <tr><td>Microsoft Edge Neural TTS</td><td>Free natural call voice (Hindi/Hinglish/Indian English, no API key)</td></tr>
+            <tr><td>OpenRouter API</td><td>Optional fallback LLM provider</td></tr>
             <tr><td>Fish Audio STT/TTS</td><td>Optional voice provider settings</td></tr>
             <tr><td>Traefik / Coolify / Docker</td><td>Deployment stack on <code>calling.khansirai.cloud</code></td></tr>
           </table></div>

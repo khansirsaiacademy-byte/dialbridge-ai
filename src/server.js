@@ -7,13 +7,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, extname, basename } from 'node:path';
 import crypto from 'node:crypto';
+import { synthesizeEdgeTts, pickVoice, EDGE_VOICES } from './tts.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-4o-mini';
+const AI_PROVIDER = String(process.env.AI_PROVIDER || '').toLowerCase();
 const DB_PATH = process.env.DB_PATH || join(ROOT, 'data', 'dialbridge.db');
 const UPLOAD_DIR = join(dirname(DB_PATH), 'uploads');
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
@@ -137,6 +141,8 @@ function readBody(req, maxBytes = 1_000_000) {
   });
 }
 const logCall = (id, status) => db.prepare('UPDATE calls SET status=?, updated_at=? WHERE id=?').run(status, now(), id);
+const ttsCache = new Map();
+const TTS_CACHE_MAX = 60;
 function addJob(roomId, type, payload, callId = null) {
   const info = db.prepare('INSERT INTO jobs (room_id,type,payload,call_id,created_at,updated_at) VALUES (?,?,?,?,?,?)')
     .run(roomId, type, JSON.stringify(payload), callId, now(), now());
@@ -152,11 +158,11 @@ const DEFAULT_SETTINGS = {
     audioRoute: '3.5mm TRRS Cable',
     speakerDeviceId: '',
     micDeviceId: '',
-    openingGreeting: "[warmly] Namaskar! Main Khan Sir's AI Academy ki AI assistant bol rahi hoon. Aapki kaise madad kar sakti hoon?",
-    persona: "You are a warm, concise, human-like phone assistant calling on behalf of Khan Sir's AI Academy (Khan Sir's AI Bridge). Speak naturally in short 1-2 sentence replies suitable for a live phone call. Never use markdown tables, bullet lists, or code blocks. If the caller speaks Hindi or Hinglish, reply naturally in the same style. Mention courses, admission and fees when asked; never promise bookings or prices you are unsure of — say the team will call back.",
+    openingGreeting: "[warmly] Namaskar! Main Khan Sir's AI Academy ki AI assistant hoon. Aap kya jaanna chahte hain?",
+    persona: "You are a warm, concise, human-like phone assistant calling on behalf of Khan Sir's AI Academy (Khan Sir's AI Bridge). Speak naturally in short 1-2 sentence replies suitable for a live phone call. Never use markdown tables, bullet lists, or code blocks. If the caller speaks Hindi or Hinglish, reply naturally in the same style. Mention courses and admission when asked; if asked about fees, dates or discounts, do not invent numbers — say the team will share the latest details on WhatsApp or call back.",
     latencyPreset: 'balanced',
     sttModel: 'Fish Transcribe 2 Pro',
-    ttsModel: 'Fish Audio S3 Pro',
+    ttsModel: 'Edge Neural TTS (free natural — default)',
     language: 'Auto / Hinglish',
     maxDurationSec: 180,
     models: [AI_MODEL, '', ''],
@@ -443,9 +449,23 @@ function smsRunner() {
 }
 setInterval(smsRunner, 1500).unref?.();
 
-// ---- AI reply (OpenRouter with failover chain) ----
+// ---- AI reply (Groq first when keyed, OpenRouter fallback with failover chain) ----
+function aiProviderMode() {
+  if (AI_PROVIDER === 'openrouter') return OPENROUTER_API_KEY ? 'openrouter' : 'manual';
+  if (AI_PROVIDER === 'groq') return GROQ_API_KEY ? 'groq' : 'manual';
+  if (GROQ_API_KEY) return 'groq';
+  if (OPENROUTER_API_KEY) return 'openrouter';
+  return 'manual';
+}
+function aiStatusInfo() {
+  const mode = aiProviderMode();
+  const configured = getSetting('ai').models?.[0];
+  const model = mode === 'groq' ? GROQ_MODEL : (mode === 'openrouter' ? (configured || AI_MODEL) : '');
+  return { mode, model };
+}
 async function aiReply({ transcript, history = [], systemPrompt = '', greeting = '', language = '' }) {
-  if (!OPENROUTER_API_KEY) return { mode: 'manual', reply: '' };
+  const mode = aiProviderMode();
+  if (mode === 'manual') return { mode: 'manual', reply: '' };
   const ai = sanitizeAi(getSetting('ai'));
   const sysBase = systemPrompt || ai.persona || DEFAULT_SETTINGS.ai.persona;
   const langLine = language || ai.language
@@ -463,9 +483,41 @@ async function aiReply({ transcript, history = [], systemPrompt = '', greeting =
     messages.push({ role: h.speaker === 'caller' ? 'user' : 'assistant', content: String(h.text) });
   }
   messages.push({ role: 'user', content: String(transcript || '') });
+  let lastErr = '';
+
+  if (mode === 'groq') {
+    const groqModels = [...new Set([GROQ_MODEL, 'qwen/qwen3.8-27b'].filter(Boolean))];
+    for (const model of groqModels) {
+      try {
+        const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${GROQ_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ model, messages, max_tokens: 220, temperature: 0.7 }),
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!r.ok) {
+          const errText = await r.text().catch(() => '');
+          let detail = '';
+          try { detail = JSON.parse(errText)?.error?.message || ''; } catch {}
+          lastErr = `Groq ${r.status} (${model})${detail ? ': ' + detail.slice(0, 160) : ''}`;
+          continue;
+        }
+        const j = await r.json();
+        const reply = (j?.choices?.[0]?.message?.content || '').trim();
+        if (reply) return { mode: 'groq', model, reply };
+        lastErr = `empty Groq reply (${model})`;
+      } catch (e) {
+        lastErr = `Groq error (${model}): ${String(e?.message || e)}`;
+      }
+    }
+    if (!OPENROUTER_API_KEY) return { mode: 'error', reply: '', detail: lastErr || 'Groq failed' };
+  }
+
   const chain = [ai.models?.[0] || AI_MODEL, ai.models?.[1], ai.models?.[2]].filter(Boolean);
   const models = chain.length ? [...new Set(chain)] : [AI_MODEL];
-  let lastErr = '';
   for (const model of models) {
     try {
       const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -479,7 +531,7 @@ async function aiReply({ transcript, history = [], systemPrompt = '', greeting =
         body: JSON.stringify({ model, messages, max_tokens: 220, temperature: 0.7 }),
         signal: AbortSignal.timeout(20000),
       });
-      if (!r.ok) { lastErr = `OpenRouter ${r.status} (${model})`; continue; }
+      if (!r.ok) { lastErr = `${lastErr ? lastErr + ' | ' : ''}OpenRouter ${r.status} (${model})`; continue; }
       const j = await r.json();
       const reply = (j?.choices?.[0]?.message?.content || '').trim();
       if (reply) return { mode: 'openrouter', model, reply };
@@ -488,7 +540,7 @@ async function aiReply({ transcript, history = [], systemPrompt = '', greeting =
       lastErr = String(e?.message || e);
     }
   }
-  return { mode: 'error', reply: '', detail: lastErr || 'OpenRouter failed' };
+  return { mode: 'error', reply: '', detail: lastErr || 'AI provider failed' };
 }
 
 // ---- API key auth + rate limit ----
@@ -582,7 +634,7 @@ async function handleRequest(req, res) {
         ok: true, server: "Khan Sir's AI Bridge", time: new Date().toISOString(),
         room: room ? { roomId: room.room_id, online: roomOnline(room) } : null,
         queueState: getSetting('queue').state, smsState: getSetting('sms').state,
-        ai: { mode: OPENROUTER_API_KEY ? 'openrouter' : 'manual', model: getSetting('ai').models?.[0] || AI_MODEL },
+        ai: aiStatusInfo(),
       });
     }
     if (req.method === 'POST' && p === '/api/v1/calls') {
@@ -632,6 +684,43 @@ async function handleRequest(req, res) {
     if (!isAdmin(req)) return json(res, 401, { error: 'admin token required (set ADMIN_TOKEN)' });
   }
 
+  // ---- Free natural TTS (Edge neural voices, no API key) ----
+  if (req.method === 'GET' && p === '/api/tts/voices') {
+    return json(res, 200, {
+      provider: 'edge-neural',
+      free: true,
+      defaultVoice: 'hi-IN-SwaraNeural',
+      voices: EDGE_VOICES,
+    });
+  }
+  if (req.method === 'POST' && p === '/api/tts') {
+    const b = await readBody(req, 32_000);
+    const text = str(b.text || '', 4000);
+    if (!text.trim()) return json(res, 400, { error: 'text required' });
+    const language = str(b.language || '', 60);
+    const voice = pickVoice(str(b.voice || '', 120), language);
+    const rate = clampInt(b.rate, 0, -40, 60);
+    const cacheKey = `${voice}|${rate}|${text}`;
+    let audio = ttsCache.get(cacheKey);
+    if (!audio) {
+      try {
+        audio = await synthesizeEdgeTts({ text, voice, language, rate });
+      } catch (e) {
+        return json(res, 502, { error: 'TTS failed: ' + String(e?.message || e) });
+      }
+      ttsCache.set(cacheKey, audio);
+      if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
+    }
+    res.writeHead(200, {
+      'Content-Type': 'audio/mpeg',
+      'Content-Length': audio.length,
+      'Cache-Control': 'private, max-age=3600',
+      'X-TTS-Provider': 'edge-neural',
+      'X-TTS-Voice': voice,
+    });
+    return res.end(audio);
+  }
+
   if (req.method === 'GET' && p === '/api/status') {
     const rooms = db.prepare('SELECT * FROM rooms ORDER BY created_at DESC, rowid DESC').all();
     const counts = {
@@ -649,7 +738,7 @@ async function handleRequest(req, res) {
     const activeCalls = db.prepare("SELECT * FROM calls WHERE status IN ('calling','active') ORDER BY id DESC LIMIT 10").all();
     return json(res, 200, {
       serverUrl: process.env.PUBLIC_URL || `http://${req.headers.host}`,
-      ai: { mode: OPENROUTER_API_KEY ? 'openrouter' : 'manual', model: getSetting('ai').models?.[0] || AI_MODEL },
+      ai: aiStatusInfo(),
       queueState: getSetting('queue').state,
       smsState: getSetting('sms').state,
       rooms: rooms.map((r) => ({ ...r, online: roomOnline(r) })),

@@ -1,6 +1,6 @@
 # Khan Sir's AI Academy — Khan Sir's AI Bridge
 
-Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + Android agent + AI voice assistant bridge**. Aapki Academy ke liye apna bridge calling system: phone ki SIM se bulk calls, web dashboard se queue manage karein, aur AI agent (OpenRouter) caller se baat kare.
+Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + Android agent + AI voice assistant bridge**. Aapki Academy ke liye apna bridge calling system: phone ki SIM se bulk calls, web dashboard se queue manage karein, aur AI agent (Groq free API) caller se baat kare.
 
 > Production instance: https://calling.khansirai.cloud  
 > Software: **Khan Sir's AI Bridge**  
@@ -14,7 +14,7 @@ Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + A
 |--------|------|
 | **Web Dashboard** (Node.js + SQLite) | Dialer, Call Queue, Inbound IVR, AI Voice Agent, SMS, Call Log, API & Webhooks, Android APK, Architecture, Connection Guide, Licenses, Admin |
 | **Android Agent APK** | Phone ki SIM se call/SMS, pairing, foreground service, default phone app, in-call keypad (DTMF), battery/network/SIM status |
-| **AI Voice Agent** | OpenRouter failover chain, Fish Audio STT/TTS settings, latency presets, voice preview, live transcript, recorded AI calls |
+| **AI Voice Agent** | Groq free API primary (openai/gpt-oss-120b) + OpenRouter fallback, **free Edge Neural TTS** (Hindi/Hinglish + Indian English natural voices, no API key), fish/browser TTS fallback, latency presets, live transcript, recorded AI calls |
 | **Queue & IVR** | Audio upload + auto-cut, keypad responses, DTMF → response/SMS/webhook, Start/Pause/Stop controls |
 | **SMS** | Single SMS, bulk SMS (max 700/batch, paced), template `{name}`, progress + Stop |
 | **Third-party API** | Bearer API keys, REST v1 (`/api/v1/*`), incoming SMS/call/IVR webhooks |
@@ -29,7 +29,7 @@ Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + A
 ```
 Browser Dashboard ──HTTP──► Server (Node, this repo) ──polling jobs──► Android Agent (APK)
         ▲                          SQLite DB                    │ SIM call / SMS / DTMF
-        └── OpenRouter LLM  ◄──────┘                           ▼
+        └── Groq LLM (OpenRouter fallback) ◄─┘                    ▼
                                                    Your SIM network
 ```
 
@@ -41,6 +41,10 @@ Browser Dashboard ──HTTP──► Server (Node, this repo) ──polling job
 6. Inbound IVR: caller keypad dabaye (Android in-call screen se) → DTMF server ko → IVR response SMS/webhook.
 
 > **Eemanadar limitation:** Android normal app ko in-call SIM voice audio nahi deta. Isliye AI conversation loop waisa hi hai jaise viral videos mein: phone ke speaker par call rakho, browser mic caller ki awaaz sunega, AI/TTS jawab phone ke paas sunaega. Full digital audio ke liye sip/cloud telephony use karo.
+
+> **Free natural TTS:** AI ka jawab server par Microsoft Edge Neural TTS se MP3 banta hai (`/api/tts`) — `hi-IN-SwaraNeural` (Hindi female), `hi-IN-MadhurNeural` (Hindi male), `en-IN-NeerjaNeural` / `en-IN-PrabhatNeural` (Indian English), aur US English voices. Koi API key, quota ya payment nahi. Voice dropdown se male/female select hota hai; Edge fail ho to browser TTS fallback chalta hai.
+>
+> **Groq Orpheus TTS (optional):** Groq ke `canopylabs/orpheus-*` models pehle Groq console par org-admin terms accept karne padte hain. Bina terms accept ke wo 400 `model_terms_required` dete hain, isliye default Edge Neural TTS hai.
 
 ---
 
@@ -60,8 +64,10 @@ Browser kholo, **Admin token** bharo (server env mein `ADMIN_TOKEN` set hona cha
 1. Coolify mein **Docker Compose** resource is Git repo se deploy karo.
 2. Environment Variables set karo:
    - `ADMIN_TOKEN` — lamba random secret (dashboard login)
-   - `OPENROUTER_API_KEY` — optional; automatic AI reply on
-   - `AI_MODEL` — optional, default `openai/gpt-4o-mini`
+   - `GROQ_API_KEY` — free Groq API key; primary AI reply provider (recommended)
+   - `GROQ_MODEL` — optional, default `openai/gpt-oss-120b` (falls back to `qwen/qwen3.8-27b`)
+   - `OPENROUTER_API_KEY` — optional fallback when Groq fails
+   - `AI_MODEL` — optional OpenRouter fallback model, default `openai/gpt-4o-mini`
    - `PUBLIC_URL` — `https://calling.khansirai.cloud`
 3. Domain `calling.khansirai.cloud` → container port `3000` (Traefik labels include hain).
 4. Deploy. Data volume `dialbridge-data` (`/app/data`) preserve rehta hai — SQLite DB, uploaded queue audio `/app/data/uploads`.
@@ -116,7 +122,8 @@ APK version **1.1.1** — Khan Sir's AI Academy logo + branding (launcher icon, 
 | `GET /api/ivr/events` | Recent IVR DTMF presses |
 | `GET/POST/DELETE /api/keys` | Third-party API keys |
 | `POST /api/webhook/test` | Send test webhook |
-| `POST /api/ai/reply`, `/api/transcripts` | AI reply (OpenRouter failover) + transcripts |
+| `POST /api/ai/reply`, `/api/transcripts` | AI reply (Groq primary + OpenRouter failover) + transcripts |
+| `POST /api/tts`, `GET /api/tts/voices` | Free natural Edge Neural TTS MP3 (Hindi/Hinglish/Indian English) + voice list |
 | `GET /api/status`, `/api/calls`, `/api/queue`, `/api/sms` | Dashboard data |
 
 ### REST API v1 (Bearer key, 60 req/min per IP)

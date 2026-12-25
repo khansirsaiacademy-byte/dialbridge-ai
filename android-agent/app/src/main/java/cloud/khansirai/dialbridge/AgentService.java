@@ -73,6 +73,74 @@ public class AgentService extends Service {
     private volatile int currentCallId = 0;
     private volatile int currentJobId = 0;
     private volatile long lastStatusAt = 0;
+    private volatile boolean speakerFallbackRunning = false;
+    private static final long SPEAKER_RETRY_MS = 1500;
+
+    /** Keeps loudspeaker on for AI calls when InCallService (default dialer) is not active. */
+    private final Runnable speakerFallbackLoop = new Runnable() {
+        @Override public void run() {
+            if (!speakerFallbackRunning) return;
+            SharedPreferences p = prefs(AgentService.this);
+            if (!p.getBoolean("currentAiMode", false) || !shouldForceSpeakerFallback()) {
+                speakerFallbackRunning = false;
+                return;
+            }
+            forceSpeakerOn();
+            if (handler != null && speakerFallbackRunning) handler.postDelayed(this, SPEAKER_RETRY_MS);
+        }
+    };
+
+    private boolean shouldForceSpeakerFallback() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)) return false;
+            }
+            String r = prefs(this).getString("currentAudioRoute", "Phone Speaker").toLowerCase(Locale.US);
+            return !(r.contains("usb") || r.contains("3.5") || r.contains("wired") || r.contains("bluetooth"));
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void forceSpeakerOn() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return;
+            boolean changed = false;
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo speaker = null;
+                for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+                    if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { speaker = d; break; }
+                }
+                if (speaker != null && !speaker.equals(am.getCommunicationDevice())) {
+                    changed |= am.setCommunicationDevice(speaker);
+                }
+            }
+            if (!am.isSpeakerphoneOn()) {
+                am.setSpeakerphoneOn(true);
+                changed = true;
+            }
+            if (changed) log(this, "Speaker fallback ON (AudioManager)");
+        } catch (Exception e) {
+            log(this, "Speaker fallback error: " + e.getMessage());
+        }
+    }
+
+    private void startSpeakerFallback() {
+        if (!shouldForceSpeakerFallback()) return;
+        if (handler == null) return;
+        if (speakerFallbackRunning) return;
+        speakerFallbackRunning = true;
+        handler.removeCallbacks(speakerFallbackLoop);
+        handler.post(speakerFallbackLoop);
+        log(this, "Speaker fallback start (AI call, default dialer role off)");
+    }
+
+    private void stopSpeakerFallback() {
+        speakerFallbackRunning = false;
+        if (handler != null) handler.removeCallbacks(speakerFallbackLoop);
+    }
 
     private final BroadcastReceiver sentReceiver = new BroadcastReceiver() {
         @Override
@@ -195,13 +263,16 @@ public class AgentService extends Service {
             wasOffhook = true;
             if (callStartMs == 0) callStartMs = System.currentTimeMillis();
             log(this, "Call chal rahi hai (offhook)");
+            if (currentCallId > 0 && prefs(this).getBoolean("currentAiMode", false)) startSpeakerFallback();
             if (currentCallId > 0) reportResult(this, currentJobId, true, "active", currentCallId, 0, "active");
         } else if (state == TelephonyManager.CALL_STATE_IDLE && wasOffhook) {
             long dur = callStartMs > 0 ? (System.currentTimeMillis() - callStartMs) / 1000 : 0;
             log(this, "Call khatam, duration=" + dur + "s");
+            stopSpeakerFallback();
             if (currentCallId > 0) reportResult(this, currentJobId, true, "completed", currentCallId, dur, "completed");
             wasOffhook = false; callStartMs = 0; currentCallId = 0; currentJobId = 0;
-            prefs(this).edit().putInt("currentCallId", 0).putInt("currentJobId", 0).putLong("callStartMs", 0).apply();
+            prefs(this).edit().putInt("currentCallId", 0).putInt("currentJobId", 0)
+                    .putLong("callStartMs", 0).putBoolean("currentAiMode", false).apply();
         } else if (state == TelephonyManager.CALL_STATE_IDLE) {
             wasOffhook = false;
         }
@@ -325,6 +396,10 @@ public class AgentService extends Service {
                 String dialResult = placeCallViaTelecom(number, payload.optInt("simSlot", 1));
                 log(this, "CALL " + number + ": " + dialResult);
                 if (dialResult.startsWith("OK")) {
+                    if (payload.optBoolean("aiMode", false)) {
+                        // Normal dialer active: start speaker fallback now, before OFFHOOK lands.
+                        startSpeakerFallback();
+                    }
                     reportResult(this, jobId, true, dialResult, callId, 0, "calling");
                 } else {
                     reportResult(this, jobId, false, dialResult, callId, 0, "failed");
@@ -623,6 +698,7 @@ public class AgentService extends Service {
     @Override
     public void onDestroy() {
         prefs(this).edit().putBoolean("running", false).apply();
+        stopSpeakerFallback();
         if (handler != null) handler.removeCallbacks(pollLoop);
         unregisterPhoneListeners();
         try { unregisterReceiver(sentReceiver); } catch (Exception ignored) {}

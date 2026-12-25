@@ -32,7 +32,10 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final int REQ_PERM = 7;
+    private static final int REQ_DIALER_ROLE = 9;
     private static final String DEFAULT_SERVER = "https://calling.khansirai.cloud";
+
+    private boolean lastDialerRole = false;
 
     private EditText serverInput, roomInput, codeInput;
     private TextView statusText, logText, phoneBattery, phoneNetwork, phoneSim, phoneHeadset;
@@ -126,7 +129,19 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    @Override protected void onResume() { super.onResume(); ui.removeCallbacks(refresher); ui.post(refresher); }
+    @Override protected void onResume() {
+        super.onResume();
+        ui.removeCallbacks(refresher);
+        ui.post(refresher);
+        // User may have changed the phone app from ColorOS/Android Settings and come back.
+        boolean held = isDefaultDialer();
+        if (held && !lastDialerRole) {
+            AgentService.log(this, "Khan Sir's AI Academy DEFAULT PHONE APP ban gaya (Settings se)");
+            Toast.makeText(this, "Default Phone App set ho gaya!", Toast.LENGTH_LONG).show();
+            AgentService.pushDeviceStatus(this);
+        }
+        lastDialerRole = held;
+    }
     @Override protected void onPause() { ui.removeCallbacks(refresher); super.onPause(); }
 
     private void refreshUi() {
@@ -184,23 +199,63 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isDefaultDialer() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                android.app.role.RoleManager rm =
+                        (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+                return rm != null && rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER);
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     private void requestDefaultDialerRole() {
+        if (isDefaultDialer()) {
+            Toast.makeText(this, "Khan Sir's AI Academy already Default Phone App hai", Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                android.app.role.RoleManager rm = (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
-                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER)
-                        && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)) {
+                android.app.role.RoleManager rm =
+                        (android.app.role.RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER)) {
                     Intent intent = rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER);
-                    startActivityForResult(intent, 9);
-                    AgentService.log(this, "Default Phone App banane ka dialog khola");
+                    startActivityForResult(intent, REQ_DIALER_ROLE);
+                    AgentService.log(this, "Default Phone App role dialog khola");
                     return;
                 }
+                AgentService.log(this, "RoleManager ROLE_DIALER available nahi — Settings khol rahe hain");
             }
         } catch (Exception e) {
             AgentService.log(this, "RoleManager fail: " + e.getMessage());
         }
+        openDefaultPhoneAppSettings();
+    }
+
+    /** Opens Android/ColorOS Default apps settings; direct phone-app screens are tried first. */
+    private void openDefaultPhoneAppSettings() {
+        Intent[] candidates = new Intent[] {
+                new Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
+                new Intent("com.android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
+                new Intent("com.coloros.settings.action.DEFAULT_APP_SETTINGS"),
+                new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        };
+        for (Intent intent : candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                AgentService.log(this, "Default apps Settings khol diya: " + intent.getAction());
+                Toast.makeText(this, "Default apps > Phone app > Khan Sir's AI Academy select karo", Toast.LENGTH_LONG).show();
+                return;
+            } catch (Exception ignored) {}
+        }
         try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            Intent detail = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            detail.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(detail);
+            Toast.makeText(this, "Settings > Apps > Default apps > Phone app me Khan Sir's AI Academy chuno", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Settings > Apps > Default apps > Phone app > Khan Sir's AI Academy select karo", Toast.LENGTH_LONG).show();
         }
@@ -209,11 +264,22 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == 9) {
-            AgentService.log(this, resultCode == RESULT_OK ? "Khan Sir's AI Academy DEFAULT PHONE APP ban gaya!" : "Default phone app nahi bana (user ne mana kiya)");
-            Toast.makeText(this, resultCode == RESULT_OK ? "Default Phone App set ho gaya!" : "Default phone app set nahi hua", Toast.LENGTH_LONG).show();
+        if (requestCode != REQ_DIALER_ROLE) return;
+        boolean held = isDefaultDialer();
+        if (resultCode == RESULT_OK || held) {
+            lastDialerRole = true;
+            AgentService.log(this, "Khan Sir's AI Academy DEFAULT PHONE APP ban gaya!");
+            AgentService.pushDeviceStatus(this);
+            Toast.makeText(this, "Default Phone App set ho gaya!", Toast.LENGTH_LONG).show();
             refreshUi();
+            return;
         }
+        // ColorOS/some OEMs cancel the role dialog without letting the user pick the app.
+        // Send the user straight to the system Default apps screen instead of stopping here.
+        AgentService.log(this, "Role dialog cancel (code " + resultCode + ") — Default apps Settings khol rahe hain");
+        Toast.makeText(this, "System dialog cancel hua — Settings me Phone app chuno", Toast.LENGTH_LONG).show();
+        openDefaultPhoneAppSettings();
+        refreshUi();
     }
 
     private void openBatterySettings() {

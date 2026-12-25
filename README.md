@@ -40,7 +40,7 @@ Browser Dashboard ──HTTP──► Server (Node, this repo) ──polling job
 5. AI Voice Agent tab mein number daal kar **Call with AI** dabao — greeting ke baad browser mic caller ki awaaz sunta hai (VAD), server `/api/stt` Groq Whisper se text banata hai, AI reply karta hai aur Edge TTS bolta hai; loop khud chalta rehta hai. Bulk AI queue ke liye **Auto AI conversation loop on bulk AI calls** checkbox on kar sakte hain.
 6. Inbound IVR: caller keypad dabaye (Android in-call screen se) → DTMF server ko → IVR response SMS/webhook.
 
-> **Eemanadar limitation:** Android normal app ko in-call SIM voice audio nahi deta. Isliye AI conversation loop waisa hi hai jaise viral videos mein: phone ke speaker par call rakho (ya 3.5mm TRRS cable se laptop audio in/out route karo), browser mic caller ki awaaz sunega, AI/TTS jawab phone ke mic/speaker tak pahunchega. **Plain USB data cable audio nahi le jata** — phone laptop ko USB audio device nahi dikhata; Android app bhi browser TTS ko call uplink mein inject nahi kar sakta. Working acoustic setup: **Phone audio route = Phone Speaker**, phone call par **Speaker ON** (Khan Sir's AI Academy = Default Phone App), phone ko laptop ke paas rakhein (laptop speaker → phone mic, phone speaker → laptop mic), Step 5 Input/Output **Default / System**. USB-C/3.5mm route sirf real audio accessory ke saath chalta hai. Full digital audio ke liye SIP/cloud telephony use karo. APK **1.2.1** requested route apply karta hai, wired/USB accessory na hone par speaker par fallback karta hai, aur SIM 2 call state bhi report karta hai.
+> **Eemanadar limitation:** Android normal app ko in-call SIM voice audio nahi deta. Isliye AI conversation loop waisa hi hai jaise viral videos mein: phone ke speaker par call rakho (ya 3.5mm TRRS cable se laptop audio in/out route karo), browser mic caller ki awaaz sunega, AI/TTS jawab phone ke mic/speaker tak pahunchega. **Plain USB data cable audio nahi le jata** — phone laptop ko USB audio device nahi dikhata; Android app bhi browser TTS ko call uplink mein inject nahi kar sakta. Working acoustic setup: **Phone audio route = Phone Speaker**, phone call par **Speaker ON** (Khan Sir's AI Academy = Default Phone App), phone ko laptop ke paas rakhein (laptop speaker → phone mic, phone speaker → laptop mic), Step 5 Input/Output **Default / System**. USB-C/3.5mm route sirf real audio accessory ke saath chalta hai. Full digital audio ke liye SIP/cloud telephony use karo. APK **1.2.2** requested route apply karta hai, wired/USB accessory na hone par speaker par fallback karta hai, default-dialer cancel hone par system Default apps settings kholta hai, aur SIM 2 call state bhi report karta hai.
 
 > **Free natural TTS:** AI ka jawab server par Microsoft Edge Neural TTS se MP3 banta hai (`/api/tts`) — `hi-IN-SwaraNeural` (Hindi female), `hi-IN-MadhurNeural` (Hindi male), `en-IN-NeerjaNeural` / `en-IN-PrabhatNeural` (Indian English), aur US English voices. Koi API key, quota ya payment nahi. Voice dropdown se male/female select hota hai; Edge fail ho to browser TTS fallback chalta hai.
 >
@@ -85,11 +85,13 @@ cd android-agent
 # Server ke public/downloads/ folder mein copy karke naam khansai-bridge.apk rakhein
 ```
 
-APK version **1.2.1** — Khan Sir's AI Academy logo + branding (launcher icon, adaptive icon, splash screen, in-app header, in-call header, notification):
+APK version **1.2.2** — Khan Sir's AI Academy logo + branding (launcher icon, adaptive icon, splash screen, in-app header, in-call header, notification):
 - Pairing UI: Server URL + Room ID + Code → Connect → "Bridge Successful — Connected", phone status (battery/network/SIM/headset)
 - Foreground polling service, auto restart on boot
 - Dual-SIM SMS (`SmsManager` per subscription) + SIM slot call via `TelecomManager`
 - Default Phone App (`InCallService`) + in-call screen: caller number, timer, keypad (DTMF → server), mute, speaker, hold, end call
+- ColorOS/OPPO fallback: agar Default Phone App role dialog cancel ho jaye, app `Default apps > Phone app` settings kholta hai; role grant hone par `onResume` turant detect karke server ko report karta hai
+- AI call audio fallback: default dialer role na hone par bhi AI call ke waqt `AudioManager` se speaker ON force karta hai (Speaker route), taaki caller ko AI voice sunayi degi
 - Per-subscription `PhoneStateListener` (SIM 1 + SIM 2) with combined call-state polling fallback, so `calling → active → completed` reliably reaches the server; AI calls apply the dashboard `audioRoute` (Phone Speaker / wired-USB / Bluetooth) with speaker fallback when no accessory is connected
 - Device status reporting (battery, network, SIM count, headset, dialer role) — `ACCESS_NETWORK_STATE` permission included
 - Incoming call + SMS received events → server webhook

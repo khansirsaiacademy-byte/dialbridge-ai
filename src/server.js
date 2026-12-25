@@ -184,7 +184,8 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const DEFAULT_SETTINGS = {
   ai: {
     voice: 'Hannah Female',
-    audioRoute: '3.5mm TRRS Cable',
+    // Phone Speaker is the safe acoustic default; USB-C/wired only works with a real audio accessory.
+    audioRoute: 'Phone Speaker',
     speakerDeviceId: '',
     micDeviceId: '',
     openingGreeting: "[warmly] Namaskar! Main Khan Sir's AI Academy ki AI assistant hoon. Aap kya jaanna chahte hain?",
@@ -201,7 +202,7 @@ const DEFAULT_SETTINGS = {
     audioName: '',
     ready: true,
     simSlot: 2,
-    audioRoute: '3.5mm / USB Cable',
+    audioRoute: 'Phone Speaker',
     playDelaySec: 1,
     autoCutSec: 35,
     ringTimeoutSec: 30,
@@ -383,6 +384,7 @@ function buildQueueContext(item) {
     audioName: q.audioName,
     aiMode: item.mode === 'ai',
     language: getSetting('ai').language,
+    audioRoute: item.mode === 'ai' ? getSetting('ai').audioRoute : q.audioRoute,
   };
 }
 function createCall(body, defaults = {}) {
@@ -394,6 +396,7 @@ function createCall(body, defaults = {}) {
   const source = str(body.source || defaults.source || 'single', 20);
   const aiMode = bool(body.aiMode, defaults.aiMode || false) || source === 'ai' || source === 'ai_bulk';
   const language = str(body.language || defaults.language || 'Auto / Hinglish', 60);
+  const audioRoute = str(body.audioRoute || defaults.audioRoute || getSetting('ai').audioRoute || 'Phone Speaker', 80);
   const maxDurationSec = clampInt(body.maxDurationSec ?? defaults.maxDurationSec, 180, 15, 3600);
   const ringTimeoutSec = clampInt(body.ringTimeoutSec ?? defaults.ringTimeoutSec, 35, 5, 300);
   const autoCutSec = clampInt(body.autoCutSec ?? defaults.autoCutSec, 35, 3, 900);
@@ -405,7 +408,7 @@ function createCall(body, defaults = {}) {
   const callId = Number(info.lastInsertRowid);
   const payload = {
     number, name, simSlot, callId, ringTimeoutSec, maxDurationSec, autoCutSec,
-    aiMode, language, source,
+    aiMode, language, source, audioRoute,
     audioUrl: defaults.audioUrl || '', audioName: defaults.audioName || '',
   };
   const jobId = addJob(room.room_id, 'CALL', payload, callId);
@@ -452,6 +455,7 @@ function queueRunner() {
     ringTimeoutSec: ctx.ringTimeoutSec, maxDurationSec: ctx.maxDurationSec,
     autoCutSec: ctx.autoCutSec, callId, aiMode, language: ctx.language,
     source: aiMode ? 'ai_bulk' : 'bulk', audioUrl: ctx.audioUrl, audioName: ctx.audioName,
+    audioRoute: ctx.audioRoute,
   }, callId);
   db.prepare("UPDATE queue_items SET status='calling', call_id=?, room_id=?, updated_at=? WHERE id=?")
     .run(callId, room.room_id, now(), item.id);

@@ -211,6 +211,36 @@ public class DialerService extends InCallService {
         }
     }
 
+    private void applyAiAudioRoute() {
+        try {
+            CallAudioState cas = getCallAudioState();
+            if (cas == null) return;
+            SharedPreferences p = AgentService.prefs(this);
+            String requested = p.getString("currentAudioRoute", "Phone Speaker");
+            String route = requested == null ? "" : requested.toLowerCase();
+            int mask = cas.getSupportedRouteMask();
+            int target = CallAudioState.ROUTE_SPEAKER;
+            if (route.contains("bluetooth") && (mask & CallAudioState.ROUTE_BLUETOOTH) != 0) {
+                target = CallAudioState.ROUTE_BLUETOOTH;
+            } else if ((route.contains("usb") || route.contains("3.5") || route.contains("wired"))
+                    && (mask & CallAudioState.ROUTE_WIRED_HEADSET) != 0) {
+                target = CallAudioState.ROUTE_WIRED_HEADSET;
+            }
+            // A plain USB data cable does not expose the phone as an audio device; without a real
+            // wired/USB audio accessory the wired mask bit is absent, so the call stays on speaker.
+            if ((mask & target) == 0) target = CallAudioState.ROUTE_SPEAKER;
+            if (cas.getRoute() != target) {
+                setAudioRoute(target);
+                AgentService.log(this, "AI call audio route: " + requested + " -> "
+                        + (target == CallAudioState.ROUTE_WIRED_HEADSET ? "wired/USB"
+                        : target == CallAudioState.ROUTE_BLUETOOTH ? "bluetooth"
+                        : "speaker"));
+            }
+        } catch (Exception e) {
+            AgentService.log(this, "AI audio route error: " + e.getMessage());
+        }
+    }
+
     private void handleState(Call call, int state) {
         SharedPreferences p = AgentService.prefs(this);
         int callId = p.getInt("currentCallId", 0);
@@ -231,15 +261,9 @@ public class DialerService extends InCallService {
                 }
                 AgentService.log(this, "Call ACTIVE ho gayi");
                 if (callId > 0) AgentService.reportResult(this, jobId, true, "active", callId, 0, "active");
-                // AI calls: route to loudspeaker so the dashboard mic can hear the caller and TTS reaches the phone mic.
+                // AI calls: apply the requested route; speaker is the fallback for acoustic coupling.
                 if (p.getBoolean("currentAiMode", false)) {
-                    try {
-                        CallAudioState cas = getCallAudioState();
-                        if (cas != null && cas.getRoute() != CallAudioState.ROUTE_SPEAKER) {
-                            setAudioRoute(CallAudioState.ROUTE_SPEAKER);
-                            AgentService.log(this, "AI call: speaker route on");
-                        }
-                    } catch (Exception e) { AgentService.log(this, "Speaker route error: " + e.getMessage()); }
+                    applyAiAudioRoute();
                 }
                 reportCallState("active", 0);
                 openInCallUi();

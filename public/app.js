@@ -209,8 +209,8 @@ function populateSettings(s) {
   if ($('#aiPrompt')) $('#aiPrompt').value = ai.persona || '';
   if ($('#aiVoice')) $('#aiVoice').value = ai.voice || 'Hannah Female';
   if ($('#aiVoice')) { if (!Array.from($('#aiVoice').options).some((o) => o.value === ai.voice)) { const o = document.createElement('option'); o.textContent = ai.voice; $('#aiVoice').appendChild(o); $('#aiVoice').value = ai.voice; } }
-  if ($('#aiAudioRoute')) $('#aiAudioRoute').value = ai.audioRoute || '3.5mm TRRS Cable';
-  if ($('#aiRouteMirror')) $('#aiRouteMirror').value = ai.audioRoute || '3.5mm TRRS Cable';
+  if ($('#aiAudioRoute')) $('#aiAudioRoute').value = ai.audioRoute || 'Phone Speaker';
+  if ($('#aiRouteMirror')) $('#aiRouteMirror').value = ai.audioRoute || 'Phone Speaker';
   if ($('#aiVoiceLanguage')) $('#aiVoiceLanguage').value = ai.language || 'Auto / Hinglish';
   if ($('#aiCallLanguage')) $('#aiCallLanguage').value = ai.language || 'Auto / Hinglish';
   if ($('#aiCallMaxDuration')) $('#aiCallMaxDuration').value = ai.maxDurationSec || 180;
@@ -224,7 +224,7 @@ function populateSettings(s) {
 
   if ($('#queueReady')) $('#queueReady').checked = q.ready !== false;
   if ($('#qSim')) $('#qSim').value = String(q.simSlot === 1 ? 1 : 2);
-  if ($('#qAudioRoute')) $('#qAudioRoute').value = q.audioRoute || '3.5mm / USB Cable';
+  if ($('#qAudioRoute')) $('#qAudioRoute').value = q.audioRoute || 'Phone Speaker';
   if ($('#qPlayDelay')) $('#qPlayDelay').value = q.playDelaySec ?? 1;
   if ($('#qAutoCut')) $('#qAutoCut').value = q.autoCutSec ?? 35;
   if ($('#qRing')) $('#qRing').value = q.ringTimeoutSec ?? 30;
@@ -299,7 +299,7 @@ async function saveQueueSettings(show = true) {
     audioName: existing.audioName || '',
     ready: $('#queueReady')?.checked !== false,
     simSlot: Number($('#qSim')?.value || 2),
-    audioRoute: $('#qAudioRoute')?.value || '3.5mm / USB Cable',
+    audioRoute: $('#qAudioRoute')?.value || 'Phone Speaker',
     playDelaySec: Number($('#qPlayDelay')?.value ?? 1),
     autoCutSec: Number($('#qAutoCut')?.value ?? 35),
     ringTimeoutSec: Number($('#qRing')?.value ?? 30),
@@ -657,7 +657,7 @@ function updateSmsBulkProgress(rows) {
 function collectedAiSettings() {
   return {
     voice: $('#aiVoice')?.value || 'Hannah Female',
-    audioRoute: $('#aiRouteMirror')?.value || $('#aiAudioRoute')?.value || '3.5mm TRRS Cable',
+    audioRoute: $('#aiRouteMirror')?.value || $('#aiAudioRoute')?.value || 'Phone Speaker',
     openingGreeting: $('#aiGreeting')?.value || '',
     persona: $('#aiPrompt')?.value || '',
     latencyPreset,
@@ -808,6 +808,14 @@ function edgeVoiceForCall(langHint = '') {
   };
   return map[picked] || 'hi-IN-SwaraNeural';
 }
+function aiOutputSinkId() {
+  return audioState?.a?.output || settings?.ai?.speakerDeviceId || '';
+}
+async function routeAudioToAiSink(audio) {
+  const sink = aiOutputSinkId();
+  if (!sink || !audio || typeof audio.setSinkId !== 'function') return;
+  try { await audio.setSinkId(sink); } catch { /* sink unplugged — keep system default */ }
+}
 async function speak(text, langHint = '') {
   const clean = String(text || '').replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
   if (!clean) return;
@@ -830,6 +838,8 @@ async function speak(text, langHint = '') {
     if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} }
     ttsUrl = URL.createObjectURL(blob);
     const audio = new Audio(ttsUrl);
+    await routeAudioToAiSink(audio);
+    if (seq !== ttsSeq) return;
     ttsAudio = audio;
     await new Promise((resolve) => {
       let settled = false;
@@ -1338,6 +1348,7 @@ async function callWithAi() {
       roomId: currentRoom, number, name: $('#aiCallName').value.trim(),
       simSlot: Number($('#aiCallSim').value), source: 'ai', aiMode: true,
       language: $('#aiCallLanguage').value, maxDurationSec: Number($('#aiCallMaxDuration').value || 180),
+      audioRoute: $('#aiAudioRoute')?.value || $('#aiRouteMirror')?.value || settings?.ai?.audioRoute || 'Phone Speaker',
     }) });
     activeAiCallId = j.callId;
     lastCallId = j.callId;
@@ -1772,6 +1783,12 @@ async function refresh() {
     if ($('#sideMeta')) $('#sideMeta').textContent = primary
       ? `Room ${primary.room_id} · SIM ${primary.sim_count || '?'} · ${primary.network || 'network ?'} · ${primary.battery >= 0 ? primary.battery + '%' : 'battery ?'}`
       : 'Pairing code banao aur phone connect karo';
+    if ($('#aiDialerWarn')) {
+      const w = $('#aiDialerWarn');
+      const needRole = primary && !primary.dialer_role;
+      w.hidden = !needRole;
+      if (needRole) w.innerHTML = '⚠ <b>Phone par Default Phone App set nahi hai</b> (dialer role: no). Khan Sir\'s AI Academy app kholo → <b>Default Phone App</b> button dabao → app select karo. Warna call ke waqt auto Speaker ON aur in-call keypad kaam nahi karega.';
+    }
     if ($('#aiMode')) {
       const mode = s.ai?.mode || 'manual';
       const label = mode === 'groq' ? 'Groq' : mode === 'openrouter' ? 'OpenRouter' : 'Manual';

@@ -320,7 +320,8 @@ public class AgentService extends Service {
                 currentCallId = callId; currentJobId = jobId; callStartMs = System.currentTimeMillis(); wasOffhook = false;
                 prefs(this).edit().putInt("currentCallId", callId).putInt("currentJobId", jobId)
                         .putLong("callStartMs", callStartMs)
-                        .putBoolean("currentAiMode", payload.optBoolean("aiMode", false)).apply();
+                        .putBoolean("currentAiMode", payload.optBoolean("aiMode", false))
+                        .putString("currentAudioRoute", payload.optString("audioRoute", "Phone Speaker")).apply();
                 String dialResult = placeCallViaTelecom(number, payload.optInt("simSlot", 1));
                 log(this, "CALL " + number + ": " + dialResult);
                 if (dialResult.startsWith("OK")) {

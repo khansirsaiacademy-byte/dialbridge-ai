@@ -125,11 +125,11 @@
             </label>
             <label>Phone audio route
               <select id="qAudioRoute">
-                <option>3.5mm / USB Cable</option>
-                <option>3.5mm TRRS Cable</option>
-                <option>USB-C Audio</option>
-                <option>Bluetooth</option>
                 <option>Phone Speaker</option>
+                <option>USB-C Audio</option>
+                <option>3.5mm TRRS Cable</option>
+                <option>3.5mm / USB Cable</option>
+                <option>Bluetooth</option>
               </select>
             </label>
             <label>Play delay (sec)<input id="qPlayDelay" type="number" value="1" min="0" max="120"></label>
@@ -270,11 +270,11 @@
                 <label>Max duration (sec)<input id="aiCallMaxDuration" type="number" value="180" min="15" max="3600"></label>
                 <label>Phone audio route
                   <select id="aiAudioRoute">
-                    <option>3.5mm TRRS Cable</option>
+                    <option>Phone Speaker</option>
                     <option>USB-C Audio</option>
+                    <option>3.5mm TRRS Cable</option>
                     <option>3.5mm / USB Cable</option>
                     <option>Bluetooth</option>
-                    <option>Phone Speaker</option>
                   </select>
                 </label>
               </div>
@@ -305,6 +305,8 @@
               </div>
               <p id="aiCallStatus" class="call-status">Idle — number daal kar Call with AI dabayein.</p>
               <p id="aiLoopHint" class="hint">Auto conversation loop: Call with AI dabate hi browser mic caller ki awaaz sunega, server STT text banayega, Groq AI reply karega aur Edge TTS bol ke phone ko sunayega — turn ke baad turn, bina button dabaye.</p>
+              <p class="hint"><b>Audio route note:</b> Plain USB data cable audio nahi le jata aur Android app call uplink mein browser audio inject nahi kar sakta. Laptop speaker ki AI awaaz caller tak pahunchane ke liye <b>Phone audio route = Phone Speaker</b> rakhein, phone ki call par <b>Speaker ON</b> ho (Khan Sir's AI Academy ko Default Phone App banao), aur phone ko laptop ke paas rakhein — laptop mic phone speaker sunega, phone mic laptop speaker sunega. Step 5 Input/Output tab tak <b>Default / System</b> rakhein. USB-C/3.5mm route sirf tab chunein jab phone mein waisa audio accessory laga ho.</p>
+              <p id="aiDialerWarn" class="hint" hidden></p>
             </div>
 
             <div class="card">
@@ -322,11 +324,11 @@
                 </label>
                 <label>Phone audio route
                   <select id="aiRouteMirror">
-                    <option>3.5mm TRRS Cable</option>
+                    <option>Phone Speaker</option>
                     <option>USB-C Audio</option>
+                    <option>3.5mm TRRS Cable</option>
                     <option>3.5mm / USB Cable</option>
                     <option>Bluetooth</option>
-                    <option>Phone Speaker</option>
                   </select>
                 </label>
                 <label>Language

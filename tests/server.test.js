@@ -46,11 +46,12 @@ test('health + pairing + device flow + bulk queue + ai fallback', async () => {
   const devH = { 'x-room-id': roomId, 'x-device-token': token };
 
   // single call -> device polls job -> reports result
-  const call = await j('/api/calls', { method: 'POST', body: JSON.stringify({ roomId, number: '9876543210', simSlot: 2 }) });
+  const call = await j('/api/calls', { method: 'POST', body: JSON.stringify({ roomId, number: '9876543210', simSlot: 2, aiMode: true, audioRoute: 'USB-C Audio' }) });
   assert.equal(call.status, 200);
   const jobs = await j(`/api/device/jobs?roomId=${roomId}&token=${token}`, { headers: devH });
   assert.equal(jobs.body.jobs.length, 1);
   assert.equal(jobs.body.jobs[0].type, 'CALL');
+  assert.equal(jobs.body.jobs[0].payload.audioRoute, 'USB-C Audio');
   const done = await j('/api/device/result', { method: 'POST', headers: devH, body: JSON.stringify({ jobId: jobs.body.jobs[0].id, ok: true, callId: call.body.callId, status: 'completed', durationSec: 42 }) });
   assert.equal(done.status, 200);
 

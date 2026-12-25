@@ -77,7 +77,7 @@ function speak(text) {
 }
 function renderTranscript(items) {
   $('#transcript').innerHTML = items.map((m) =>
-    `<div class="msg ${esc(m.speaker)}"><b>${esc(m.speaker === 'caller' ? 'CALLER' : m.speaker === 'ai' ? 'HANNAH (AI)' : 'OPERATOR')}</b>${esc(m.text)}</div>`).join('');
+    `<div class="msg ${esc(m.speaker)}"><b>${esc(m.speaker === 'caller' ? 'CALLER' : m.speaker === 'ai' ? 'Khan Sir AI Bridge' : 'OPERATOR')}</b>${esc(m.text)}</div>`).join('');
   $('#transcript').scrollTop = 1e9;
 }
 function pushHistory(speaker, text) {
@@ -94,7 +94,7 @@ $('#aiReplyBtn').addEventListener('click', async () => {
       transcript: text, history, systemPrompt: $('#aiPrompt').value, greeting: $('#aiGreeting').value, roomId: currentRoom, callId: lastCallId,
     }) });
     if (j.reply) { pushHistory('ai', j.reply); speak(j.reply); }
-    else if (j.mode === 'manual') alert('Server pe OPENROUTER_API_KEY set nahi hai — Manual reply box se jawab bolo, ya server env mein key lagao.');
+    else if (j.mode === 'manual') alert('Server pe OPENROUTER_API_KEY set nahi hai — Manual reply box se jawab bolo, ya server env mein key lagao (Khan Sir's AI Academy AI auto-reply ke liye key zaroori hai).');
     else alert('AI error: ' + (j.detail || j.mode));
   } catch (e) { alert('Error: ' + e.message); }
 });

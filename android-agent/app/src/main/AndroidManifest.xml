@@ -45,7 +45,7 @@
         <service android:name=".AgentService" android:exported="false" android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Polls the DialBridge server for SIM call and SMS jobs and executes them from this phone" />
+                android:value="Polls the Khan Sir AI Bridge server for SIM call and SMS jobs and executes them from this phone" />
         </service>
 
         <receiver android:name=".BootReceiver" android:exported="true">

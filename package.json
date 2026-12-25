@@ -1,7 +1,7 @@
 {
-  "name": "dialbridge-ai",
+  "name": "khansai-ai-bridge",
   "version": "1.0.0",
-  "description": "Open-source bulk SIM calling dashboard + Android agent + AI voice assistant bridge. Self-hosted (Docker/Coolify).",
+  "description": "Khan Sir's AI Academy — Khan Sir's AI Bridge. Open-source bulk SIM calling dashboard + Android agent + AI voice assistant bridge. Self-hosted (Docker/Coolify).",
   "type": "module",
   "license": "MIT",
   "scripts": {

@@ -1,36 +1,44 @@
-# DialBridge AI (Open Source)
+# Khan Sir's AI Academy — Khan Sir's AI Bridge
 
-Bulk SIM calling dashboard + Android agent + AI voice assistant bridge,
-inspired by the "Bulk AI Voice Call Setup" style of tools: your own Android
-phone's SIM places the calls, a web dashboard manages the bulk queue, and an
-AI agent (OpenRouter) drafts replies during conversation.
+Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + Android agent + AI voice assistant bridge**. Aapki Academy ke liye apna bridge calling system: phone ki SIM se bulk calls, web dashboard se queue manage karein, aur AI agent (OpenRouter) caller se baat kare.
 
-> Production instance: https://calling.khansirai.cloud
+> Production instance: https://calling.khansirai.cloud  
+> Software: **Khan Sir's AI Bridge**  
+> Android App: **Khan Sir AI Bridge**
 
-## How it works
+---
+
+## Kya hai ismein
+
+| Module | Kaam |
+|--------|------|
+| **Web Dashboard** (Node.js + SQLite) | Numbers ki bulk list, call log, SMS, AI voice agent settings, pairing |
+| **Android Agent APK** | Phone ki SIM se call/SMS lagana, server se pairing, background polling |
+| **AI Voice Agent** | OpenRouter (GPT-4o-mini) se automatic AI reply, browser TTS se awaaz |
+| **Coolify / Docker** | Production deploy par `calling.khansirai.cloud` domain |
+
+> Software ka naam: **Khan Sir's AI Bridge** (DialBridge ki jagah Bridge branding)
+
+---
+
+## Kaise kaam karta hai
 
 ```
 Browser Dashboard ──HTTP──► Server (Node, this repo) ──polling jobs──► Android Agent (APK)
         ▲                          SQLite DB                    │ SIM call / SMS
-        └── OpenRouter LLM  ◄──────┘                            ▼
-                                                       Your SIM network
+        └── OpenRouter LLM  ◄──────┘                           ▼
+                                                   Your SIM network
 ```
 
-- **Server** — zero npm dependencies (Node `node:http` + `node:sqlite`, Node ≥ 22.5).
-  Dashboard, pairing, bulk queue runner, call/SMS logs, transcripts, AI proxy.
-- **Android Agent APK** (`android-agent/`, also served at `/downloads/dialbridge-agent.apk`) —
-  foreground service that polls the server every 4 seconds, places SIM calls,
-  sends/receives SMS, reports call state/duration back. Polling = NAT friendly,
-  works from any phone network behind Coolify HTTPS.
+1. Dashboard par **Create pairing code** dabao → Room ID + 6-digit code milega.
+2. Phone mein **Khan Sir AI Bridge** APK install karo, Server URL + Room ID + code daal ke **Pair & Start** dabao.
+3. Dashboard se number daal ke **Call via SIM** dabao → phone ki SIM se call jayegi.
+4. Bulk queue mein kai numbers paste karo, ek-ek karke calls jayengi.
+5. AI Voice Agent tab mein caller ki baat type/mic se bolo → AI jawab banayega aur TTS se bolega.
 
-### Honest limitation (same for every SIM-bridge tool, including the video)
+> **Eemanadar limitation:** Android normal app ko in-call SIM voice audio nahi deta. Isliye AI conversation loop waisa hi hai jaise viral videos mein: phone ke speaker par call rakho, browser mic caller ki awaaz sunega, AI/TTS jawab phone ke paas sunaega. Full digital audio ke liye SIP/cloud telephony use karo.
 
-Android does **not** give a normal app access to in-call voice audio of a SIM
-call. So the AI conversation loop works the same way the viral videos do:
-the caller conversation is heard via the phone's speaker / wired / USB audio,
-the dashboard mic (browser SpeechRecognition) picks up the caller's words,
-the AI (or operator) replies, and browser TTS speaks it out loud near the
-phone. For fully digital audio, use a SIP/cloud telephony provider instead of SIM.
+---
 
 ## Quick start (local)
 
@@ -39,56 +47,75 @@ npm start          # http://localhost:3000
 npm test           # simulated-device end-to-end test
 ```
 
+Browser kholo, **Admin token** bharo (server env mein `ADMIN_TOKEN` set hona chahiye), phir pairing banakar phone pair karo.
+
+---
+
 ## Production — Coolify (Docker)
 
-1. Create a new **Docker Compose** resource in Coolify from this Git repository.
-2. Set Environment Variables:
-   - `ADMIN_TOKEN` — a long random secret (dashboard login).
-   - `OPENROUTER_API_KEY` — optional; enables automatic AI replies.
-   - `AI_MODEL` — optional, default `openai/gpt-4o-mini`.
-   - `PUBLIC_URL` — e.g. `https://calling.khansirai.cloud`
-3. Attach domain `calling.khansirai.cloud` → container port `3000`.
-   (The included `docker-compose.yml` already has Traefik labels for this domain;
-   DNS A record must point `calling` to your Coolify server IP.)
-4. Deploy. Open the domain, create a pairing code, install the APK on the phone,
-   pair with Room ID + 6-digit code, allow Call Phone/SMS permissions,
-   and turn **battery optimization OFF** for the app (Vivo/Oppo kill background apps).
+1. Coolify mein naya **Docker Compose** resource banao is Git repo se.
+2. Environment Variables set karo:
+   - `ADMIN_TOKEN` — lamba random secret (dashboard login)
+   - `OPENROUTER_API_KEY` — optional; automatic AI reply on
+   - `AI_MODEL` — optional, default `openai/gpt-4o-mini`
+   - `PUBLIC_URL` — `https://calling.khansirai.cloud`
+3. Domain `calling.khansirai.cloud` → container port `3000` jodo (Traefik labels include hain; DNS `calling` A-record Coolify server IP pe point karein).
+4. Deploy. Domain kholo, pairing code banao, APK install karo, phone pair karo, **battery optimization OFF** karo (Vivo/Oppo background app maarte hain).
 
-## Build the Android APK yourself
+---
+
+## Android APK build (khoi khud)
 
 ```bash
 cd android-agent
-# set sdk.dir in local.properties to your Android SDK
+# local.properties mein sdk.dir set karo (Android SDK path)
 ./gradlew assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
+# Server ke /downloads/ folder mein copy karke naam khansai-bridge.apk rakhein
 ```
+
+APK server ke `public/downloads/` folder mein daal kar naam `khansai-bridge.apk` rakhein taaki dashboard se download link kaam kare.
+
+---
+
+## Branding (Khan Sir's AI Academy / Khan Sir's AI Bridge)
+
+- **Dashboard brand:** Khan Sir's AI Academy Bridge
+- **Android app:** Khan Sir AI Bridge
+- **Default server:** `https://calling.khansirai.cloud`
+- **AI agent greet:** "Namaskar! Main Khan Sir's AI Bridge ki AI assistant bol rahi hoon..."
+- **System prompt:** AI academy ki baat (courses, admission, fees) karta hai
+
+Sabhi strings `public/index.html`, `public/app.js`, `android-agent/app/src/main/res/values/strings.xml` aur Java source mein change karke apni Academy ke hisaab se badle ja sakte hain.
+
+---
 
 ## API
 
 | Endpoint | Description |
-|---|---|
+|----------|-------------|
 | `GET /health` | Liveness |
-| `POST /api/pairing` | Create room + 6-digit pairing code |
-| `POST /api/device/pair` | Phone pairs with `{roomId, pairingCode}` → device token |
-| `GET /api/device/jobs` | Phone polls jobs (`x-room-id`, `x-device-token` headers) |
-| `POST /api/device/result` | Phone reports job result / call status |
-| `POST /api/device/event` | Phone reports events (e.g. incoming SMS) |
-| `POST /api/calls` | Start a single call `{roomId, number, simSlot}` |
-| `POST /api/calls/end` | End current call |
-| `POST /api/queue/bulk` | Add bulk numbers (one per line, `number, name`) |
-| `POST /api/sms` | Send SMS via phone SIM |
-| `POST /api/ai/reply` | AI reply for a transcript line (OpenRouter or manual fallback) |
+| `POST /api/pairing` | Room + 6-digit pairing code banao |
+| `POST /api/device/pair` | Phone pair kare `{roomId, pairingCode}` → device token |
+| `GET /api/device/jobs` | Phone polls jobs (`x-room-id`, `x-device-token`) |
+| `POST /api/device/result` | Phone job result/call status bhejta hai |
+| `POST /api/calls` | Single call start `{roomId, number, simSlot}` |
+| `POST /api/calls/end` | Call end karo |
+| `POST /api/queue/bulk` | Bulk numbers add karo (`number, naam` per line) |
+| `POST /api/sms` | SMS via phone SIM |
+| `POST /api/ai/reply` | AI reply for transcript (OpenRouter ya manual fallback) |
 | `GET /api/status`, `/api/calls`, `/api/queue`, `/api/sms`, `/api/transcripts` | Dashboard data |
 
-If `ADMIN_TOKEN` is set, dashboard APIs require the `x-admin-token` header
-(the web UI has a token field). Device endpoints always require the per-room token.
+`ADMIN_TOKEN` set hone par dashboard APIs `x-admin-token` header maangte hain.
+
+---
 
 ## Compliance
 
-Use only with numbers you have consent to contact. Scrub DND numbers and
-follow TRAI / local telemarketing rules in your country. You are responsible
-for how you use this software.
+Sirf un numbers pe call/SMS karein jinki consent ho. DND scrub karein aur TRAI / local telemarketing rules ka palan karein. Use ki zimmedari aapki hai.
+
+---
 
 ## License
 
-MIT — see `LICENSE`. Fork it, reuse it, build your own version.
+MIT — fork karein, reuse karein, apna version banayein.

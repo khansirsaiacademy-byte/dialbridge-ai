@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DialBridge AI — Bulk SIM Calling</title>
+<title>Khan Sir's AI Bridge</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header>
-  <div class="brand">📞 DialBridge <span>AI</span></div>
+  <div class="brand">📞 Khan Sir's AI Academy <span>Bridge</span></div>
   <div class="head-actions">
     <input id="adminToken" type="password" placeholder="Admin token (if set on server)">
     <span id="connBadge" class="badge">…</span>
@@ -34,7 +34,7 @@
         <button id="callBtn" class="primary">Call via SIM</button>
         <button id="endBtn" class="danger">End call</button>
       </div>
-      <p class="hint">Call aapke Android phone ki SIM se jayegi. Phone pe DialBridge Agent app paired + online hona chahiye.</p>
+      <p class="hint">Call aapke Android phone ki SIM se jayegi. Phone pe Khan Sir AI Bridge app paired + online hona chahiye.</p>
       <div class="card">
         <h3>📱 Pair Android APK</h3>
         <p id="pairInfo">Pairing banane ke liye neeche button dabayein. Phir phone app mein Server URL, Room ID aur 6-digit code daalein.</p>
@@ -43,7 +43,7 @@
           <p><b>Server URL:</b> <code id="srvUrl"></code></p>
           <p><b>Room ID:</b> <code id="roomId"></code></p>
           <p><b>Pairing code:</b> <code id="pairCode" class="big"></code> <small>(10 minute valid)</small></p>
-          <p class="hint">APK download: <a href="/downloads/dialbridge-agent.apk">dialbridge-agent.apk</a> — agar file server par nahi hai to <code>android-agent/</code> folder se build karein (README dekhein).</p>
+          <p class="hint">APK download: <a href="/downloads/khansai-bridge.apk">khansai-bridge.apk</a> — agar file server par nahi hai to <code>android-agent/</code> folder se build karein (README dekhein).</p>
         </div>
       </div>
       <div id="rooms"></div>
@@ -64,10 +64,10 @@
     </section>
 
     <section id="tab-ai" class="panel" hidden>
-      <h2>AI Voice Agent (OpenRouter)</h2>
+      <h2>✨ Khan Sir's AI Bridge — AI Voice Agent (OpenRouter)</h2>
       <p class="hint" id="aiMode">AI mode check ho raha hai…</p>
-      <label>System prompt<textarea id="aiPrompt" rows="4">You are HANNAH (AI), a polite Indian business phone assistant. Speak Hinglish (Hindi in Roman script + English). Keep replies short, 1-2 sentences. Wartime call jaisa natural rakho.</textarea></label>
-      <label>Opening greeting<input id="aiGreeting" value="[warmly] Hello! Kaise hai Aap?"></label>
+      <label>System prompt<textarea id="aiPrompt" rows="4">You are the AI voice agent of Khan Sir's AI Bridge (Khan Sir's AI Academy). Speak Hinglish (Hindi in Roman script mixed with English). Keep replies short, 1-2 sentences, natural for a phone call. Talk about Khan Sir's AI Academy courses, admission and fees when asked. Never promise bookings you are unsure of; say the team will call back.</textarea></label>
+      <label>Opening greeting<input id="aiGreeting" value="Namaskar! Main Khan Sir's AI Bridge ki AI assistant bol rahi hoon. Aapki kaise madad kar sakti hoon?"></label>
       <div class="card">
         <h3>Live Conversation</h3>
         <div id="transcript"></div>
@@ -104,7 +104,7 @@
       <ol>
         <li>Server chalao: <code>npm start</code> (ya Coolify pe Docker deploy).</li>
         <li>Upar <b>Create pairing code</b> dabao.</li>
-        <li>Phone mein <b>DialBridge Agent</b> APK install karo, permissions do, Server URL + Room ID + Code daal ke <b>Pair &amp; Start</b> dabao.</li>
+        <li>Phone mein <b>Khan Sir AI Bridge</b> APK install karo, permissions do, Server URL + Room ID + Code daal ke <b>Pair &amp; Start</b> dabao.</li>
         <li>Phone settings mein Battery Optimization <b>off</b> karo, warna Vivo/Oppo jaise phone app ko band kar dete hain.</li>
         <li>AI ke liye server pe <code>OPENROUTER_API_KEY</code> set karo (Coolify env mein). Bina key ke operator manual mode chalega.</li>
         <li>Bulk call se pehle numbers ki consent/DND check karo — TRAI rules ka palan karna zaroori hai.</li>

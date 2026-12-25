@@ -1,4 +1,4 @@
-// DialBridge AI — self-hosted bulk SIM calling server.
+// Khan Sir's AI Academy — Khan Sir's AI Bridge server.
 // Zero npm dependencies: node:http + node:sqlite (Node >= 22.5).
 // The Android agent long-polls for jobs (NAT friendly, works behind HTTPS on Coolify).
 import http from 'node:http';
@@ -96,7 +96,7 @@ setInterval(queueRunner, 2000).unref?.();
 // ---- AI reply (OpenRouter) ----
 async function aiReply({ transcript, history = [], systemPrompt = '', greeting = '' }) {
   if (!OPENROUTER_API_KEY) return { mode: 'manual', reply: '' };
-  const sys = systemPrompt || 'You are HANNAH, a polite Indian business phone assistant. Speak Hinglish (Hindi in Roman script mixed with English) unless the caller uses another language. Keep replies short: 1-2 sentences, natural for a phone call. Never promise prices or bookings you are unsure of; say the team will call back.';
+  const sys = systemPrompt || 'You are the AI voice agent of Khan Sir\'s AI Bridge (Khan Sir\'s AI Academy). Speak Hinglish (Hindi in Roman script mixed with English) unless the caller uses another language. Keep replies short: 1-2 sentences, natural for a phone call. Never promise prices or bookings you are unsure of; say the team will call back. Mention Khan Sir\'s AI Academy courses and admission when relevant.';
   const messages = [{ role: 'system', content: sys }];
   if (greeting) messages.push({ role: 'assistant', content: greeting });
   for (const h of history.slice(-20)) messages.push({ role: h.speaker === 'caller' ? 'user' : 'assistant', content: h.text });
@@ -125,7 +125,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
 
-  if (p === '/health') return json(res, 200, { ok: true, service: 'dialbridge-ai', time: new Date().toISOString() });
+  if (p === '/health') return json(res, 200, { ok: true, service: 'khansai-ai-bridge', time: new Date().toISOString() });
 
   // ---- Dashboard API (admin) ----
   if (p.startsWith('/api/') && !p.startsWith('/api/device/')) {
@@ -267,4 +267,4 @@ const server = http.createServer(async (req, res) => {
   return json(res, 404, { error: 'not found' });
 });
 
-server.listen(PORT, HOST, () => console.log(`DialBridge AI listening on http://${HOST}:${PORT} (db=${DB_PATH})`));
+server.listen(PORT, HOST, () => console.log(`Khan Sir's AI Bridge listening on http://${HOST}:${PORT} (db=${DB_PATH})`));

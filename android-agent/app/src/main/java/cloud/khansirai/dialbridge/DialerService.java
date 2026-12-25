@@ -5,7 +5,7 @@ import android.telecom.Call;
 import android.telecom.InCallService;
 
 /**
- * InCallService — required for DialBridge to act as the default phone app.
+ * InCallService — required for Khan Sir AI Bridge to act as the default phone app.
  * Reports real call state (ringing/active/disconnected + duration) to the
  * server so the dashboard shows accurate call status instead of stuck
  * "calling".

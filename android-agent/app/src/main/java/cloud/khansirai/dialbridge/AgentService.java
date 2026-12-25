@@ -39,7 +39,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * DialBridge Agent service: long-polls the DialBridge AI server for jobs
+ * Khan Sir AI Bridge service: long-polls the Khan Sir AI Bridge server for jobs
  * (CALL / END_CALL / SEND_SMS), executes them with this phone's SIM and
  * reports results + call-state events back. Polling keeps it NAT-friendly:
  * the phone only needs outgoing internet, no port forwarding.
@@ -106,7 +106,7 @@ public class AgentService extends Service {
         super.onCreate();
         createChannel();
         Notification n = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("DialBridge Agent chal raha hai")
+                .setContentTitle("Khan Sir AI Bridge chal raha hai")
                 .setContentText("SIM calls/SMS ke liye taiyar — app band mat karo")
                 .setSmallIcon(android.R.drawable.stat_sys_phone_call)
                 .setOngoing(true)
@@ -125,7 +125,13 @@ public class AgentService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         prefs(this).edit().putBoolean("running", true).apply();
-        try { registerReceiver(sentReceiver, new IntentFilter(ACTION_SMS_SENT), RECEIVER_NOT_EXPORTED); } catch (Exception ignored) {}
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                registerReceiver(sentReceiver, new IntentFilter(ACTION_SMS_SENT), android.content.Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(sentReceiver, new IntentFilter(ACTION_SMS_SENT));
+            }
+        } catch (Exception ignored) {}
         try {
             TelephonyManager tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
             if (tm != null) tm.listen(phoneListener, PhoneStateListener.LISTEN_CALL_STATE);
@@ -228,7 +234,7 @@ public class AgentService extends Service {
     /**
      * Places the call through TelecomManager (works from a background service,
      * unlike starting the dialer Activity which Android 10+/ColorOS blocks).
-     * Requires DialBridge to be the default phone app for full reliability.
+     * Requires Khan Sir AI Bridge to be the default phone app for full reliability.
      * Falls back to an ACTION_CALL intent if TelecomManager rejects the call.
      */
     private String placeCallViaTelecom(String number, int simSlot) {
@@ -246,7 +252,7 @@ public class AgentService extends Service {
             tm.placeCall(uri, extras);
             return "OK TelecomManager.placeCall se call lagi (SIM " + simSlot + ")";
         } catch (SecurityException se) {
-            log(this, "placeCall SecurityException (default phone app chahiye hoga): " + se.getMessage());
+            log(this, "placeCall SecurityException (Khan Sir AI Bridge ko Default Phone App banao): " + se.getMessage());
         } catch (Exception e) {
             log(this, "placeCall fail: " + e.getMessage());
         }
@@ -258,7 +264,7 @@ public class AgentService extends Service {
             startActivity(intent);
             return "OK ACTION_CALL intent fallback se call lagi";
         } catch (Exception e) {
-            return "FAIL call nahi lagi: " + e.getMessage() + " | DialBridge ko Default Phone App banao";
+            return "FAIL call nahi lagi: " + e.getMessage() + " | Khan Sir AI Bridge ko Default Phone App banao";
         }
     }
 
@@ -324,7 +330,7 @@ public class AgentService extends Service {
 
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "DialBridge Agent", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Khan Sir AI Bridge", NotificationManager.IMPORTANCE_LOW);
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
         }

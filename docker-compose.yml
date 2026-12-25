@@ -1,7 +1,7 @@
 services:
-  dialbridge-ai:
+  khansai-ai-bridge:
     build: .
-    container_name: dialbridge-ai
+    container_name: khansai-ai-bridge
     restart: unless-stopped
     environment:
       PORT: "3000"
@@ -19,10 +19,10 @@ services:
       - "3000:3000"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.dialbridge-ai.rule=Host(`calling.khansirai.cloud`)"
-      - "traefik.http.routers.dialbridge-ai.entrypoints=websecure"
-      - "traefik.http.routers.dialbridge-ai.tls.certresolver=letsencrypt"
-      - "traefik.http.services.dialbridge-ai.loadbalancer.server.port=3000"
+      - "traefik.http.routers.khansai-ai-bridge.rule=Host(`calling.khansirai.cloud`)"
+      - "traefik.http.routers.khansai-ai-bridge.entrypoints=websecure"
+      - "traefik.http.routers.khansai-ai-bridge.tls.certresolver=letsencrypt"
+      - "traefik.http.services.khansai-ai-bridge.loadbalancer.server.port=3000"
 
 volumes:
   dialbridge-data:

@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="DialBridge Agent"
+        android:text="Khan Sir AI Bridge"
         android:textColor="#FFFFFF"
         android:textSize="24sp"
         android:textStyle="bold" />
@@ -18,7 +18,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Is phone ki SIM se bulk calls aur SMS bhejne ke liye server se pair karo. Phone ON + internet + charging par rakho."
+        android:text="Khan Sir's AI Academy ke liye apna bridge calling system — phone ki SIM se bulk calls aur SMS bhejne ke liye server se pair karo. Phone ON + internet + charging par rakho."
         android:textColor="#A8BED2"
         android:textSize="14sp" />
 
@@ -56,7 +56,7 @@
 
     <Button android:id="@+id/btnDefaultDialer" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp" android:backgroundTint="#2F6BFF" android:textColor="#FFFFFF"
-        android:text="DialBridge ko Default Phone App banao (call ke liye zaroori)" android:textStyle="bold" />
+        android:text="Khan Sir AI Bridge ko Default Phone App banao (call ke liye zaroori)" android:textStyle="bold" />
 
     <TextView android:id="@+id/statusText" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:text="Status: band hai" android:textColor="#FFFFFF"

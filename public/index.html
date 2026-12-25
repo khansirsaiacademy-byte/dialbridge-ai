@@ -11,116 +11,747 @@
   <div class="brand">📞 Khan Sir's AI Academy <span>Bridge</span></div>
   <div class="head-actions">
     <input id="adminToken" type="password" placeholder="Admin token (if set on server)">
+    <span id="phoneBadge" class="badge ghost">⚪ Phone offline</span>
     <span id="connBadge" class="badge">…</span>
   </div>
 </header>
 <div class="layout">
-  <nav>
-    <button data-tab="dialer" class="active">☎ Dialer</button>
-    <button data-tab="queue">☰ Bulk Call Queue</button>
-    <button data-tab="ai">✨ AI Voice Agent</button>
-    <button data-tab="sms">✉ SMS</button>
-    <button data-tab="logs">↺ Call Log</button>
-    <button data-tab="guide">📖 Connection Guide</button>
-  </nav>
+  <aside class="sidebar">
+    <nav>
+      <button data-tab="dialer" class="active">☎ Dialer</button>
+      <button data-tab="queue">☰ Call Queue</button>
+      <button data-tab="ivr">📲 Inbound IVR</button>
+      <button data-tab="ai">✨ AI Voice Agent</button>
+      <button data-tab="sms">✉ SMS</button>
+      <button data-tab="logs">🕘 Call Log</button>
+      <button data-tab="api">🔌 API &amp; Webhooks</button>
+      <button data-tab="apk">🤖 Android APK</button>
+      <button data-tab="architecture">🏗 Architecture</button>
+      <button data-tab="guide">📖 Connection Guide</button>
+      <button data-tab="licenses">📜 Licenses &amp; Store</button>
+      <button data-tab="admin">⚙ Admin</button>
+    </nav>
+    <div class="side-foot">
+      <div id="sidePhone" class="side-phone">⚪ No phone paired</div>
+      <div id="sideMeta" class="side-meta">—</div>
+      <button id="sidePairBtn" class="primary small">📱 Pair Android APK</button>
+      <button id="phoneTesterBtn" class="small">📞 Phone Tester</button>
+      <div class="side-user"><b>Khan Sir's AI Academy</b><br><small>Master Admin</small></div>
+    </div>
+  </aside>
 
   <main>
+    <!-- ================= DIALER ================= -->
     <section id="tab-dialer" class="panel">
-      <h2>Single AI Call</h2>
-      <div class="row">
-        <input id="callNumber" placeholder="Phone number, e.g. 9876543210">
-        <input id="callName" placeholder="Name (optional)">
-        <select id="callSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
-        <button id="callBtn" class="primary">Call via SIM</button>
-        <button id="endBtn" class="danger">End call</button>
+      <div class="panel-head">
+        <div><h2>Dialer</h2><p class="sub">Single SIM call + quick Android bridge pairing</p></div>
+        <div class="head-btns"><span id="dialerRoomBadge" class="pill">No room</span></div>
       </div>
-      <p class="hint">Call aapke Android phone ki SIM se jayegi. Phone pe Khan Sir AI Bridge app paired + online hona chahiye.</p>
-      <div class="card">
-        <h3>📱 Pair Android APK</h3>
-        <p id="pairInfo">Pairing banane ke liye neeche button dabayein. Phir phone app mein Server URL, Room ID aur 6-digit code daalein.</p>
-        <button id="pairBtn" class="primary">Create pairing code</button>
-        <div id="pairBox" hidden>
-          <p><b>Server URL:</b> <code id="srvUrl"></code></p>
-          <p><b>Room ID:</b> <code id="roomId"></code></p>
-          <p><b>Pairing code:</b> <code id="pairCode" class="big"></code> <small>(10 minute valid)</small></p>
-          <p class="hint">APK download: <a href="/downloads/khansai-bridge.apk">khansai-bridge.apk</a> — agar file server par nahi hai to <code>android-agent/</code> folder se build karein (README dekhein).</p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>☎ Quick Call (SIM)</h3>
+          <div class="form-grid">
+            <label>Phone number<input id="callNumber" placeholder="e.g. 9876543210"></label>
+            <label>Caller name (optional)<input id="callName" placeholder="Name (optional)"></label>
+            <label>SIM slot
+              <select id="callSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
+            </label>
+            <label>Language
+              <select id="callLanguage"><option>Auto / Hinglish</option><option>Hindi</option><option>English</option></select>
+            </label>
+            <label>Max duration (sec)<input id="callMaxDuration" type="number" value="180" min="15" max="3600"></label>
+          </div>
+          <div class="row">
+            <button id="callBtn" class="primary">Call via SIM</button>
+            <button id="endBtn" class="danger">End call</button>
+          </div>
+          <p class="hint">Call Khan Sir AI Bridge app wale Android phone ki SIM se jayegi. Phone paired + online hona chahiye.</p>
+        </div>
+
+        <div class="card">
+          <h3>📱 Pair Android APK</h3>
+          <p id="pairInfo" class="hint">Pairing banane ke liye button dabayein. Phir phone app mein Server URL, Room ID aur 6-digit code daalein.</p>
+          <button id="pairBtn" class="primary">Create pairing code</button>
+          <div id="pairBox" hidden>
+            <div class="pair-grid">
+              <div><small>Server URL</small><code id="srvUrl"></code></div>
+              <div><small>Room ID</small><code id="roomId"></code></div>
+              <div><small>Pairing code</small><code id="pairCode" class="big"></code> <small>(10 min valid)</small></div>
+            </div>
+            <p class="hint">APK download: <a href="/downloads/khansai-bridge.apk">khansai-bridge.apk</a></p>
+          </div>
+          <h4>Paired rooms</h4>
+          <div id="rooms"></div>
         </div>
       </div>
-      <div id="rooms"></div>
     </section>
 
+    <!-- ================= CALL QUEUE ================= -->
     <section id="tab-queue" class="panel" hidden>
-      <h2>Bulk AI Calling Queue</h2>
-      <p class="hint">Ek line mein ek number paste karein. Naam chahiye to <code>number, naam</code> format use karein.</p>
-      <textarea id="queueNumbers" rows="8" placeholder="9876543210&#10;9876543211, Rakesh&#10;9876543212, Priya"></textarea>
-      <div class="row">
-        <label>Delay (sec) <input id="qDelay" type="number" value="5" style="width:70px"></label>
-        <label>Ring timeout (sec) <input id="qRing" type="number" value="35" style="width:70px"></label>
-        <label>Max duration (sec) <input id="qMax" type="number" value="180" style="width:80px"></label>
-        <select id="qSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
-        <button id="queueBtn" class="primary">Add to Queue</button>
+      <div class="panel-head">
+        <div><h2>Bulk Call Queue &amp; Keypad IVR</h2><p class="sub">Broadcast audio, detect caller button press (1 / 2 / 3) and log results</p></div>
+        <div class="head-btns"><span id="queueStatePill" class="pill">running</span></div>
       </div>
-      <div id="queueList"></div>
-    </section>
 
-    <section id="tab-ai" class="panel" hidden>
-      <h2>✨ Khan Sir's AI Bridge — AI Voice Agent (OpenRouter)</h2>
-      <p class="hint" id="aiMode">AI mode check ho raha hai…</p>
-      <label>System prompt<textarea id="aiPrompt" rows="4">You are the AI voice agent of Khan Sir's AI Bridge (Khan Sir's AI Academy). Speak Hinglish (Hindi in Roman script mixed with English). Keep replies short, 1-2 sentences, natural for a phone call. Talk about Khan Sir's AI Academy courses, admission and fees when asked. Never promise bookings you are unsure of; say the team will call back.</textarea></label>
-      <label>Opening greeting<input id="aiGreeting" value="Namaskar! Main Khan Sir's AI Bridge ki AI assistant bol rahi hoon. Aapki kaise madad kar sakti hoon?"></label>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>1. Add phone numbers</h3><label class="file-btn">⬆ Import CSV / TXT<input id="queueImportFile" type="file" accept=".csv,.txt,text/csv,text/plain" hidden></label></div>
+          <textarea id="queueNumbers" rows="6" placeholder="+919876543210, Rahul&#10;+919811122333, Priya&#10;+15550148920"></textarea>
+          <div class="row">
+            <button id="queueBtn" class="primary wide">Add to Queue</button>
+          </div>
+          <p class="hint">Ek line mein ek number. <code>number, naam</code> format optional. Max 5000 numbers per batch.</p>
+        </div>
+
+        <div class="card">
+          <h3>2. Sound &amp; auto-cut settings</h3>
+          <div class="audio-box">
+            <div class="audio-top">
+              <span class="audio-icon">🔊</span>
+              <span id="queueAudioName" class="audio-name">No audio selected</span>
+              <label class="file-btn small">Upload<input id="queueAudioFile" type="file" accept="audio/*" hidden></label>
+              <button type="button" id="queueAudioClear" class="small">🗑</button>
+            </div>
+            <audio id="queueAudioPreview" controls preload="metadata"></audio>
+            <div class="row">
+              <label class="check"><input type="checkbox" id="queueReady" checked> Ready</label>
+              <span class="hint" id="queueAudioHint">MP3 / WAV / OGG · max 8 MB</span>
+            </div>
+          </div>
+          <div class="form-grid three">
+            <label>SIM slot
+              <select id="qSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
+            </label>
+            <label>Phone audio route
+              <select id="qAudioRoute">
+                <option>3.5mm / USB Cable</option>
+                <option>3.5mm TRRS Cable</option>
+                <option>USB-C Audio</option>
+                <option>Bluetooth</option>
+                <option>Phone Speaker</option>
+              </select>
+            </label>
+            <label>Play delay (sec)<input id="qPlayDelay" type="number" value="1" min="0" max="120"></label>
+            <label>Auto-cut after (sec)<input id="qAutoCut" type="number" value="35" min="3" max="900"></label>
+            <label>Ring timeout (sec)<input id="qRing" type="number" value="30" min="5" max="300"></label>
+            <label>Gap between calls (sec)<input id="qDelay" type="number" value="5" min="0" max="300"></label>
+            <label>Max call duration (sec)<input id="qMax" type="number" value="180" min="15" max="3600"></label>
+          </div>
+          <button id="queueSettingsSave" class="primary small">Save sound &amp; auto-cut settings</button>
+        </div>
+      </div>
+
       <div class="card">
-        <h3>Live Conversation</h3>
-        <div id="transcript"></div>
-        <div class="row">
-          <input id="callerText" placeholder="Caller ne kya kaha? (type karein ya mic button)">
-          <button id="micBtn">🎤 Mic (caller awaaz)</button>
-          <button id="aiReplyBtn" class="primary">AI jawab banao</button>
+        <h3>Step 5 · Input &amp; Output Audio Devices (VB-Cable or Wired/USB)</h3>
+        <div class="device-box" data-device-box="q">
+          <div class="row">
+            <button type="button" data-act="detect">🔄 Detect Input &amp; Output</button>
+            <button type="button" data-act="auto-vb">Auto-Select VB-Cable</button>
+            <button type="button" data-act="auto-wired">Auto-Select Wired / USB</button>
+          </div>
+          <div class="two-col">
+            <label>Input / Microphone (CABLE Output or Wired/USB Mic)<select data-role="input"><option value="">Default / System</option></select></label>
+            <label>Output / Speaker (CABLE Input or Wired/USB Out)<select data-role="output"><option value="">Default / System</option></select></label>
+          </div>
+          <div class="row">
+            <button type="button" data-act="test-tone">🔊 Test Output Tone</button>
+            <button type="button" data-act="test-mic">🎤 Test Mic Input</button>
+            <span class="meter"><span class="meter-fill" data-role="meter"></span></span>
+            <span class="hint" data-role="device-status">Devices detect karo — VB-Cable ya wired/USB headset select karo.</span>
+          </div>
         </div>
-        <div class="row">
-          <input id="manualReply" placeholder="Manual reply (operator khud bole)">
-          <button id="sayBtn">🔊 Bolke bhejo (TTS)</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Queue <span id="queueProgress" class="pill">0 total</span></h3>
+          <div class="row compact">
+            <button id="queueStart" class="success small">▶ Start Queue</button>
+            <button id="queuePause" class="warn small">⏸ Pause</button>
+            <button id="queueStop" class="danger small">■ Stop</button>
+            <button id="queueExportCsv" class="small">⬇ Export CSV</button>
+            <button id="queueExportTxt" class="small">⬇ Export TXT</button>
+          </div>
         </div>
-        <p class="hint">Mic: browser ka SpeechRecognition phone ke speaker ki awaaz sunega (Chrome). Agar sirf manual mode hai to caller ki baat type karke AI/operator reply TTS se phone speaker tak suna sakte hain — phone ko computer ke paas rakhein ya USB/wired audio lagayein. Yehi limitation video wale setup ki bhi hai: Android SIM call ki andar ki awaaz directly app ko nahi milti.</p>
+        <div id="queueList" class="table-wrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>Recorded Keypad Responses <span id="keypadCount" class="pill">0</span></h3>
+          <p class="sub">Saved automatically and forwarded to your webhook as <code>ivr.digit</code>.</p></div>
+          <button id="keypadExport" class="small">⬇ Export CSV</button>
+        </div>
+        <div id="keypadResponses" class="table-wrap"></div>
+        <div class="form-grid four">
+          <label>Digit<input id="keypadDigit" placeholder="1" maxlength="2"></label>
+          <label>Label<input id="keypadLabel" placeholder="Admission / Courses"></label>
+          <label class="span-2">Response text<input id="keypadResponse" placeholder="SMS / response for this key press"></label>
+        </div>
+        <button id="keypadAddBtn" class="primary small">Add keypad response</button>
       </div>
     </section>
 
+    <!-- ================= INBOUND IVR ================= -->
+    <section id="tab-ivr" class="panel" hidden>
+      <div class="panel-head">
+        <div><h2>Inbound IVR</h2><p class="sub">Caller keypad press (1 / 2 / 3) ko response aur webhook se jodo</p></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>IVR Menu</h3>
+          <label class="check"><input type="checkbox" id="ivrEnabled" checked> IVR enabled</label>
+          <label>Opening greeting (played / shown for incoming calls)
+            <textarea id="ivrGreeting" rows="3"></textarea>
+          </label>
+          <div id="ivrOptions">
+            <div class="ivr-row" data-digit="1">
+              <b>Digit 1</b>
+              <div class="form-grid three">
+                <label>Label<input data-field="label" placeholder="Admission / Courses"></label>
+                <label>Action<select data-field="action"><option value="sms">SMS reply</option><option value="callback">Callback</option><option value="remove">DND / Remove</option><option value="forward">Forward</option><option value="none">None</option></select></label>
+                <label>Response<input data-field="response" placeholder="Response text sent as SMS"></label>
+              </div>
+            </div>
+            <div class="ivr-row" data-digit="2">
+              <b>Digit 2</b>
+              <div class="form-grid three">
+                <label>Label<input data-field="label"></label>
+                <label>Action<select data-field="action"><option value="sms">SMS reply</option><option value="callback">Callback</option><option value="remove">DND / Remove</option><option value="forward">Forward</option><option value="none">None</option></select></label>
+                <label>Response<input data-field="response"></label>
+              </div>
+            </div>
+            <div class="ivr-row" data-digit="3">
+              <b>Digit 3</b>
+              <div class="form-grid three">
+                <label>Label<input data-field="label"></label>
+                <label>Action<select data-field="action"><option value="sms">SMS reply</option><option value="callback">Callback</option><option value="remove">DND / Remove</option><option value="forward">Forward</option><option value="none">None</option></select></label>
+                <label>Response<input data-field="response"></label>
+              </div>
+            </div>
+          </div>
+          <button id="ivrSave" class="primary">Save IVR settings</button>
+          <p class="hint">Android call screen se keypad dabane par digit server ko jata hai; server IVR option match karke SMS reply + webhook bhejta hai.</p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Recent IVR presses</h3><button id="ivrRefresh" class="small">↻ Refresh</button></div>
+          <div id="ivrEvents" class="table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= AI VOICE AGENT ================= -->
+    <section id="tab-ai" class="panel" hidden>
+      <div class="panel-head">
+        <div><h2>AI Voice Agent (OpenRouter)</h2><p class="sub">Single &amp; bulk live AI calls with Fish Audio STT/TTS and LLM failover via OpenRouter</p></div>
+        <div class="head-btns"><span id="aiMode" class="pill">checking…</span></div>
+      </div>
+
+      <div class="tabs-row">
+        <button id="aiTabSingle" class="tab-btn active">📞 Single AI Call</button>
+        <button id="aiTabBulk" class="tab-btn">👥 Bulk AI Queue</button>
+      </div>
+
+      <div id="aiSingleView">
+        <div class="ai-layout">
+          <div class="ai-left">
+            <div class="card">
+              <h3>Direct 1-to-1 AI Voice Call</h3>
+              <div class="form-grid three">
+                <label>Phone number<input id="aiCallNumber" placeholder="+919876543210"></label>
+                <label>Caller name (optional)<input id="aiCallName" placeholder="Charu"></label>
+                <label>SIM slot
+                  <select id="aiCallSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
+                </label>
+                <label>Language
+                  <select id="aiCallLanguage"><option>Auto / Hinglish</option><option>Hindi</option><option>English</option></select>
+                </label>
+                <label>Max duration (sec)<input id="aiCallMaxDuration" type="number" value="180" min="15" max="3600"></label>
+                <label>Phone audio route
+                  <select id="aiAudioRoute">
+                    <option>3.5mm TRRS Cable</option>
+                    <option>USB-C Audio</option>
+                    <option>3.5mm / USB Cable</option>
+                    <option>Bluetooth</option>
+                    <option>Phone Speaker</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Step 5 · Input &amp; Output Audio Devices (VB-Cable or Wired/USB)</h3>
+              <div class="device-box" data-device-box="a">
+                <div class="row">
+                  <button type="button" data-act="detect">🔄 Detect Input &amp; Output</button>
+                  <button type="button" data-act="auto-vb">Auto-Select VB-Cable</button>
+                  <button type="button" data-act="auto-wired">Auto-Select Wired / USB</button>
+                </div>
+                <div class="two-col">
+                  <label>Input / Microphone (CABLE Output or Wired/USB Mic)<select data-role="input"><option value="">Default / System</option></select></label>
+                  <label>Output / Speaker (CABLE Input or Wired/USB Out)<select data-role="output"><option value="">Default / System</option></select></label>
+                </div>
+                <div class="row">
+                  <button type="button" data-act="test-tone">🔊 Test Output Tone</button>
+                  <button type="button" data-act="test-mic">🎤 Test Mic Input</button>
+                  <span class="meter"><span class="meter-fill" data-role="meter"></span></span>
+                  <span class="hint" data-role="device-status">Devices detect karo — VB-Cable ya wired/USB headset select karo.</span>
+                </div>
+              </div>
+              <div class="call-actions">
+                <button id="aiCallBtn" class="primary big-btn">📞 Call with AI</button>
+                <button id="aiEndBtn" class="danger big-btn">End AI Call</button>
+              </div>
+              <p id="aiCallStatus" class="call-status">Idle — number daal kar Call with AI dabayein.</p>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><h3>Fish Audio Voice &amp; Prompt</h3><button id="aiPreviewVoice" class="small">▶ Preview Voice</button></div>
+              <div class="form-grid three">
+                <label>Voice
+                  <select id="aiVoice">
+                    <option>Hannah Female</option>
+                    <option>Aria Female</option>
+                    <option>Nisha Female (Hinglish)</option>
+                    <option>Rohan Male (Hinglish)</option>
+                    <option>Kabir Male</option>
+                    <option>Custom voice</option>
+                  </select>
+                </label>
+                <label>Phone audio route
+                  <select id="aiRouteMirror">
+                    <option>3.5mm TRRS Cable</option>
+                    <option>USB-C Audio</option>
+                    <option>3.5mm / USB Cable</option>
+                    <option>Bluetooth</option>
+                    <option>Phone Speaker</option>
+                  </select>
+                </label>
+                <label>Language
+                  <select id="aiVoiceLanguage"><option>Auto / Hinglish</option><option>Hindi</option><option>English</option></select>
+                </label>
+              </div>
+              <label>Opening greeting
+                <input id="aiGreeting" placeholder="[warmly] Hello! Thanks for picking up...">
+              </label>
+              <div class="chips" id="emotionChips">
+                <button type="button" data-tag="[warmly]">[warmly]</button>
+                <button type="button" data-tag="[softly]">[softly]</button>
+                <button type="button" data-tag="[cheerfully]">[cheerfully]</button>
+                <button type="button" data-tag="[thoughtful]">[thoughtful]</button>
+                <button type="button" data-tag="[warmly]">[warmly]</button>
+                <button type="button" data-tag="[curious]">[curious]</button>
+                <button type="button" data-tag="[excited]">[excited]</button>
+                <button type="button" data-tag="[gentle]">[gentle]</button>
+                <button type="button" data-tag="[laughing]">[laughing]</button>
+                <button type="button" data-tag="[whispering]">[whispering]</button>
+              </div>
+              <label>AI persona &amp; call instructions
+                <textarea id="aiPrompt" rows="4"></textarea>
+              </label>
+            </div>
+
+            <div class="card">
+              <h3>Models, Latency &amp; Vocabulary <small class="hint">(Add / Delete OpenRouter Models)</small></h3>
+              <label>End-of-speech pause (latency) <span id="latencyValue" class="pill">650ms</span>
+                <div class="latency-row">
+                  <button type="button" class="latency-btn" data-preset="fast" data-ms="500">Fast (500ms)</button>
+                  <button type="button" class="latency-btn active" data-preset="balanced" data-ms="650">Balanced (650ms)</button>
+                  <button type="button" class="latency-btn" data-preset="relaxed" data-ms="950">Relaxed (950ms)</button>
+                </div>
+              </label>
+              <p class="hint">For fastest replies, pick a paid fast LLM (like <code>google/gemini-2.5-flash</code> or <code>openai/gpt-4o-mini</code>) and set Language to English/Hindi instead of Auto.</p>
+              <div class="form-grid two">
+                <label>STT model (speech-to-text)
+                  <select id="aiSttModel">
+                    <option>Fish Transcribe 2 Pro</option>
+                    <option>Fish Transcribe 2</option>
+                    <option>Whisper via OpenRouter</option>
+                  </select>
+                </label>
+                <label>TTS model (text-to-speech)
+                  <select id="aiTtsModel">
+                    <option>Fish Audio S3 Pro</option>
+                    <option>Fish Audio S2</option>
+                    <option>Browser TTS (free fallback)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="card-head"><h4>OpenRouter LLM Failover Chain <small class="hint">(Primary → Fallback 3)</small></h4><button id="aiSaveOrder" class="small">Save Order</button></div>
+              <div class="form-grid three">
+                <label>Primary<input id="aiModelPrimary" list="aiModelList" placeholder="openai/gpt-4o-mini"></label>
+                <label>Fallback 1<input id="aiModelFallback1" list="aiModelList" placeholder="Optional"></label>
+                <label>Fallback 2<input id="aiModelFallback2" list="aiModelList" placeholder="Optional"></label>
+              </div>
+              <datalist id="aiModelList">
+                <option value="openai/gpt-4o-mini"></option>
+                <option value="google/gemini-2.5-flash"></option>
+                <option value="anthropic/claude-3.5-haiku"></option>
+                <option value="meta-llama/llama-3.1-8b-instruct"></option>
+                <option value="nvidia/nemotron-nano-9b-v2:free"></option>
+              </datalist>
+              <button id="aiSaveBtn" class="primary">Save AI voice settings</button>
+            </div>
+          </div>
+
+          <div class="ai-right">
+            <div class="card sticky-card">
+              <div class="card-head"><h3>Live Conversation Transcript</h3><span id="aiLiveBadge" class="pill">idle</span></div>
+              <p id="aiLiveCallInfo" class="hint">Click Call with AI for a real 1-to-1 call.</p>
+              <div class="level-wrap"><span>Input level</span><div class="meter"><span class="meter-fill" id="aiMicLevel"></span></div></div>
+              <div id="transcript"></div>
+              <div class="row">
+                <input id="callerText" placeholder="Caller ne kya kaha? (type karein ya mic button)">
+              </div>
+              <div class="row">
+                <button id="micBtn">🎤 Mic (caller awaaz)</button>
+                <button id="aiReplyBtn" class="primary">AI jawab banao</button>
+              </div>
+              <div class="row">
+                <input id="manualReply" placeholder="Manual reply (operator khud bole)">
+                <button id="sayBtn">🔊 Bolke bhejo (TTS)</button>
+              </div>
+              <p class="hint">Mic browser ka SpeechRecognition phone ke speaker ki awaaz sunega (Chrome). TTS browser se phone ko USB/3.5mm audio ya speaker par sunai deta hai.</p>
+            </div>
+
+            <div class="card">
+              <h3>Recorded 1-to-1 AI Calls <span id="aiRecordedCount" class="pill">0</span></h3>
+              <p class="sub">Saved automatically and pushed to your webhook.</p>
+              <div id="aiRecordedCalls" class="table-wrap"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="aiBulkView" hidden>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>Bulk AI Call Queue</h3><label class="file-btn small">⬆ Import CSV / TXT<input id="aiBulkImport" type="file" accept=".csv,.txt,text/csv,text/plain" hidden></label></div>
+            <textarea id="aiBulkNumbers" rows="7" placeholder="+919876543210, Rahul&#10;+919811122333, Priya"></textarea>
+            <div class="row">
+              <select id="aiBulkSim"><option value="1">SIM 1</option><option value="2" selected>SIM 2</option></select>
+              <input id="aiBulkMaxDuration" type="number" value="180" min="15" max="3600" title="Max duration (sec)">
+              <button id="aiBulkAddBtn" class="primary">Add to AI Queue</button>
+              <button id="aiBulkOpenQueue" class="small">Open Call Queue controls →</button>
+            </div>
+            <p class="hint">Numbers Call Queue mein AI mode ke saath add honge; queue wahi Start / Pause / Stop controls use karta hai.</p>
+          </div>
+          <div class="card">
+            <h3>Bulk AI Queue Summary</h3>
+            <div id="aiBulkSummary" class="summary-grid"></div>
+            <p class="hint">Bulk AI calls use saved voice, greeting, persona, latency and failover chain. Audio route / VB-Cable settings Call Queue page ke Step 5 se control hote hain.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SMS ================= -->
     <section id="tab-sms" class="panel" hidden>
-      <h2>SMS bhejo</h2>
-      <div class="row">
-        <input id="smsNumber" placeholder="Number">
-        <input id="smsText" placeholder="Message" style="flex:2">
-        <button id="smsBtn" class="primary">Send SMS via SIM</button>
+      <div class="panel-head">
+        <div><h2>SMS &amp; Bulk Messaging</h2><p class="sub">Send single or paced bulk SMS through your SIM card</p></div>
+        <div class="head-btns"><span id="smsStatePill" class="pill">running</span></div>
       </div>
-      <div id="smsList"></div>
+
+      <div class="tabs-row">
+        <button id="smsTabSingle" class="tab-btn active">Single SMS</button>
+        <button id="smsTabBulk" class="tab-btn">Bulk SMS</button>
+      </div>
+
+      <div id="smsSingleView">
+        <div class="card narrow-card">
+          <div class="card-head">
+            <h3>Send SMS</h3>
+            <div class="sim-toggle" id="smsSimToggle">
+              <button type="button" data-sim="1" class="active">SIM 1</button>
+              <button type="button" data-sim="2">SIM 2</button>
+            </div>
+          </div>
+          <label>Recipient number<input id="smsNumber" placeholder="+919876543210"></label>
+          <label>Message<textarea id="smsText" rows="4" placeholder="Write your SMS message..."></textarea></label>
+          <div class="card-head"><small class="hint">Template supports <code>{name}</code></small><small id="smsCount" class="hint">0 chars · 0 SMS</small></div>
+          <button id="smsBtn" class="primary wide">✈ Send SMS via SIM 1</button>
+          <p class="hint">Normal Indian SIM plans limit outgoing SMS to 100/day per carrier rules.</p>
+        </div>
+      </div>
+
+      <div id="smsBulkView" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h3>Bulk SMS <span id="smsBulkCount" class="pill">0 / 700</span></h3>
+            <div class="row compact">
+              <div class="sim-toggle" id="smsBulkSimToggle">
+                <button type="button" data-sim="1">SIM 1</button>
+                <button type="button" data-sim="2" class="active">SIM 2</button>
+              </div>
+              <label class="file-btn small">⬆ Import CSV / TXT<input id="smsBulkImport" type="file" accept=".csv,.txt,text/csv,text/plain" hidden></label>
+            </div>
+          </div>
+          <label>Recipients (0/700 max per batch)
+            <textarea id="smsBulkRecipients" rows="6" placeholder="+919876543210, Rahul&#10;+919811122333, Priya&#10;+15550148920"></textarea>
+          </label>
+          <label>Message template (supports {name})
+            <textarea id="smsBulkMessage" rows="3" placeholder="Hi {name}, your appointment is confirmed for tomorrow."></textarea>
+          </label>
+          <div class="card-head"><small class="hint">Keep a 3-5 sec delay between messages.</small><small id="smsBulkCharCount" class="hint">0 chars · 0 SMS</small></div>
+          <div class="row">
+            <label>Delay between SMS <input id="smsBulkDelay" type="number" value="4" min="1" max="60" style="width:80px"> sec</label>
+            <button id="smsBulkSendBtn" class="primary success-btn">✈ Send 0 SMS</button>
+            <button id="smsBulkStop" class="danger">■ Stop</button>
+          </div>
+          <div class="progress-line"><span id="smsBulkProgress" class="hint">No batch sent yet.</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>SMS Log</h3><button id="smsRefresh" class="small">↻ Refresh</button></div>
+        <div id="smsList" class="table-wrap"></div>
+      </div>
     </section>
 
+    <!-- ================= CALL LOG ================= -->
     <section id="tab-logs" class="panel" hidden>
-      <h2>Call Log</h2>
-      <div id="callList"></div>
+      <div class="panel-head">
+        <div><h2>Call Log</h2><p class="sub">All outgoing, bulk, AI and inbound calls</p></div>
+        <div class="head-btns"><button id="callLogExport" class="small">⬇ Export CSV</button></div>
+      </div>
+      <div class="card">
+        <div id="callList" class="table-wrap"></div>
+      </div>
+      <div class="card">
+        <h3>Conversation Transcript</h3>
+        <div id="callTranscript" class="transcript-mini"><p class="hint">Kisi AI call row par "View" dabayein.</p></div>
+      </div>
     </section>
 
+    <!-- ================= API & WEBHOOKS ================= -->
+    <section id="tab-api" class="panel" hidden>
+      <div class="panel-head">
+        <div><h2>Third-Party API &amp; Webhooks</h2><p class="sub">Trigger voice calls and SMS from external software</p></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>🔑 Third-Party API Key</h3>
+          <p class="hint">External software can trigger calls and SMS with <code>Authorization: Bearer YOUR_API_KEY</code>. Scoped to your phone room.</p>
+          <div class="row">
+            <input id="apiKeyName" placeholder="Key name (e.g. CRM / Website)">
+            <button id="apiKeyGen" class="primary">⚙ Generate API Key</button>
+          </div>
+          <div id="apiKeyBox" class="key-box" hidden></div>
+          <div id="apiKeys" class="table-wrap"></div>
+        </div>
+        <div class="card">
+          <h3>🔗 Incoming SMS &amp; Call Webhook</h3>
+          <p class="hint">Receive real-time HTTPS POST events: <code>incoming_sms</code>, <code>incoming_call</code>, <code>call.completed</code>, <code>ivr.digit</code>.</p>
+          <label>Webhook URL (https://your-app.com/webhooks/khansai)
+            <input id="webhookUrl" placeholder="https://your-app.com/webhooks/khansai">
+          </label>
+          <div class="row">
+            <button id="webhookSave" class="primary">Save Webhook</button>
+            <button id="webhookTestBtn">Send Test Event</button>
+          </div>
+          <p id="webhookResult" class="hint"></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>REST API v1 Endpoints</h3>
+        <p class="hint">Rate limit: <b>60 req/min per IP</b>. Bulk SMS accepts up to <b>100 numbers per request</b>. Base URL: <code id="apiBaseUrl">https://calling.khansirai.cloud</code></p>
+        <div class="api-doc">
+          <h4><span class="method post">POST</span> /api/v1/calls <small>Place a voice call (SIM 1 or SIM 2)</small></h4>
+<pre id="apiCurlCall">curl -X POST "https://calling.khansirai.cloud/api/v1/calls" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"number":"+919876543210","simSlot":1}'</pre>
+          <h4><span class="method post">POST</span> /api/v1/calls/end <small>End active call (or active incoming/outgoing call)</small></h4>
+<pre id="apiCurlEnd">curl -X POST "https://calling.khansirai.cloud/api/v1/calls/end" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"callId":1}'</pre>
+          <h4><span class="method post">POST</span> /api/v1/sms/send <small>Send SMS (number or numbers up to 100)</small></h4>
+<pre id="apiCurlSms">curl -X POST "https://calling.khansirai.cloud/api/v1/sms/send" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"number":"+919876543210","message":"Hello from Khan Sir AI Bridge","simSlot":1}'</pre>
+          <h4><span class="method get">GET</span> /api/v1/status <small>Check device online + queue state</small></h4>
+<pre id="apiCurlStatus">curl "https://calling.khansirai.cloud/api/v1/status" \
+  -H "Authorization: Bearer YOUR_API_KEY"</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ANDROID APK ================= -->
+    <section id="tab-apk" class="panel" hidden>
+      <div class="panel-head">
+        <div><h2>Android APK</h2><p class="sub">Khan Sir AI Bridge — SIM call bridge + in-call dialer</p></div>
+        <div class="head-btns"><a class="btn-link primary" href="/downloads/khansai-bridge.apk">⬇ Download APK</a></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>📱 Khan Sir AI Bridge APK</h3>
+          <p>Version 1.1.0 · package <code>cloud.khansirai.dialbridge</code></p>
+          <ul class="feature-list">
+            <li>Pairing: Server URL + Room ID + Code → Bridge Successful — Connected</li>
+            <li>Foreground service + notification (app band mat karo)</li>
+            <li>Dual SIM call/SMS dispatch with SIM slot selection</li>
+            <li>Default Phone App role + in-call screen: keypad, mute, speaker, hold, end call</li>
+            <li>Keypad DTMF events sent to IVR server</li>
+            <li>Auto SMS receive event + foreground battery/network/SIM status reporting</li>
+            <li>Boot restart receiver + battery optimization shortcut</li>
+          </ul>
+          <a class="btn-link primary" href="/downloads/khansai-bridge.apk">⬇ Download khansai-bridge.apk</a>
+        </div>
+        <div class="card">
+          <h3>Pair a new phone</h3>
+          <p class="hint">Same steps as Dialer pairing.</p>
+          <button id="apkPairBtn" class="primary">Create pairing code</button>
+          <div id="apkPairBox" hidden>
+            <div class="pair-grid">
+              <div><small>Server URL</small><code id="apkSrvUrl"></code></div>
+              <div><small>Room ID</small><code id="apkRoomId"></code></div>
+              <div><small>Pairing code</small><code id="apkPairCode" class="big"></code> <small>(10 min valid)</small></div>
+            </div>
+          </div>
+          <h4>Phone setup checklist</h4>
+          <ol class="steps">
+            <li>APK install karein (unknown sources allow).</li>
+            <li>Server URL, Room ID, 6-digit code bhar ke Connect dabayein.</li>
+            <li>Call / SMS / Phone / Notification permissions allow karein.</li>
+            <li>"Default Phone App" button dabayein aur Khan Sir AI Bridge select karein.</li>
+            <li>Battery optimization → Unrestricted.</li>
+            <li>3.5mm TRRS / USB-C audio cable + headset routing connect karein.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ARCHITECTURE ================= -->
+    <section id="tab-architecture" class="panel" hidden>
+      <div class="panel-head"><div><h2>Architecture</h2><p class="sub">How the dashboard, server, phone bridge and AI fit together</p></div></div>
+      <div class="card">
+        <div class="arch-flow">
+          <div class="arch-node"><b>Browser Dashboard</b><span>Queue · AI · SMS · IVR · API</span></div>
+          <div class="arch-arrow">HTTP →</div>
+          <div class="arch-node"><b>Node.js + SQLite</b><span>Jobs · Settings · Call/SMS log · Webhooks · API keys</span></div>
+          <div class="arch-arrow">polling ←→ jobs</div>
+          <div class="arch-node"><b>Khan Sir AI Bridge APK</b><span>Foreground service · Default dialer · Dual SIM · Audio cable</span></div>
+          <div class="arch-arrow">SIM →</div>
+          <div class="arch-node"><b>Mobile Network</b><span>Voice calls · SMS · Caller keypad (DTMF)</span></div>
+        </div>
+        <div class="grid-3">
+          <div class="info-tile"><h4>1 · Device bridge</h4><p>Android phone server se long-poll karta hai (NAT friendly, port forwarding nahi chahiye). Har CALL / END_CALL / SEND_SMS job phone ki SIM se execute hota hai.</p></div>
+          <div class="info-tile"><h4>2 · Audio bridge</h4><p>Browser audio devices (VB-Cable / wired / USB) aur phone audio route milkar AI voice aur queue broadcast audio ko call mein pahunchate hain. Step 5 device detection + test tone + mic meter.</p></div>
+          <div class="info-tile"><h4>3 · AI + IVR</h4><p>OpenRouter LLM failover chain, Fish Audio STT/TTS settings, latency presets, greeting emotion tags, live transcript, keypad DTMF → IVR response → SMS/webhook.</p></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Data stored in SQLite</h3>
+        <p class="hint">Existing tables are preserved; new features only add tables/columns. Production volume <code>dialbridge-data</code> is never removed by deploys.</p>
+        <div class="table-wrap"><table>
+          <tr><th>Table</th><th>Purpose</th></tr>
+          <tr><td><code>rooms</code></td><td>Pairing + device token + online/status (battery, network, SIM count)</td></tr>
+          <tr><td><code>jobs</code> / <code>calls</code> / <code>queue_items</code> / <code>sms_log</code> / <code>transcripts</code></td><td>Core call, queue, SMS and AI transcript data</td></tr>
+          <tr><td><code>settings</code></td><td>AI voice/persona, queue sound &amp; auto-cut, SMS pacing, IVR, webhook URL</td></tr>
+          <tr><td><code>api_keys</code></td><td>Third-party Bearer API keys</td></tr>
+          <tr><td><code>keypad_responses</code> / <code>ivr_events</code></td><td>Keypad responses + incoming DTMF event log</td></tr>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- ================= CONNECTION GUIDE ================= -->
     <section id="tab-guide" class="panel" hidden>
-      <h2>Connection Guide</h2>
-      <ol>
-        <li>Server chalao: <code>npm start</code> (ya Coolify pe Docker deploy).</li>
-        <li>Upar <b>Create pairing code</b> dabao.</li>
-        <li>Phone mein <b>Khan Sir AI Bridge</b> APK install karo, permissions do, Server URL + Room ID + Code daal ke <b>Pair &amp; Start</b> dabao.</li>
-        <li>Phone settings mein Battery Optimization <b>off</b> karo, warna Vivo/Oppo jaise phone app ko band kar dete hain.</li>
-        <li>AI ke liye server pe <code>OPENROUTER_API_KEY</code> set karo (Coolify env mein). Bina key ke operator manual mode chalega.</li>
-        <li>Bulk call se pehle numbers ki consent/DND check karo — TRAI rules ka palan karna zaroori hai.</li>
-      </ol>
-      <h3>API</h3>
-      <pre>POST /api/pairing            -> { roomId, pairingCode }
-POST /api/device/pair       { roomId, pairingCode, deviceName }
-GET  /api/device/jobs       (x-room-id, x-device-token)
-POST /api/calls             { roomId, number, simSlot }
-POST /api/queue/bulk        { roomId, numbersText, simSlot, delaySec }
-POST /api/sms               { roomId, number, message }
-POST /api/ai/reply          { transcript, history, systemPrompt }
+      <div class="panel-head"><div><h2>Connection Guide</h2><p class="sub">Step-by-step phone + audio + AI setup</p></div></div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Setup steps</h3>
+          <ol class="steps">
+            <li>Server chalao: <code>npm start</code> (ya Coolify Docker deploy).</li>
+            <li>Upar <b>Admin token</b> bharo (agar server env mein set hai).</li>
+            <li><b>Create pairing code</b> dabao → Server URL, Room ID, 6-digit code copy karo.</li>
+            <li>Phone mein <b>Khan Sir AI Bridge</b> APK install karo; Server URL + Room ID + Code daal ke <b>Connect</b> dabao.</li>
+            <li>Permissions allow karo + <b>Default Phone App</b> set karo (in-call screen ke liye).</li>
+            <li>Battery Optimization <b>off / Unrestricted</b> karo (Vivo/Oppo background app band karte hain).</li>
+            <li>Audio: phone ko 3.5mm TRRS / USB-C cable se laptop se jodo; browser Step 5 se input/output device select karo.</li>
+            <li>AI ke liye server env mein <code>OPENROUTER_API_KEY</code> set karo; bina key ke manual operator mode chalega.</li>
+            <li>Queue audio upload karo (MP3) → Play delay / auto-cut set karo → Start Queue.</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h3>API quick reference</h3>
+<pre>POST /api/pairing              -> { roomId, pairingCode }
+POST /api/device/pair         { roomId, pairingCode, deviceName }
+GET  /api/device/jobs         (x-room-id, x-device-token)
+POST /api/device/result       { jobId, ok, callId?, status, durationSec? }
+POST /api/device/event        { type: SMS_RECEIVED | CALL_STATE | DTMF | DEVICE_STATUS }
+
+Dashboard (x-admin-token):
+POST /api/calls               { roomId, number, name?, simSlot, source?, aiMode? }
+POST /api/calls/end           { roomId, callId? }
+POST /api/queue/bulk          { roomId, numbersText, simSlot, delaySec, autoCutSec, mode? }
+POST /api/queue/state         { action: start | pause | stop }
+POST /api/sms                 { roomId, number, message, simSlot }
+POST /api/sms/bulk            { roomId, numbersText, message, simSlot, delaySec }
+POST /api/settings            { ai?, queue?, sms?, ivr?, webhookUrl? }
+GET  /api/keys, POST /api/keys, DELETE /api/keys/:id
+POST /api/audio               { filename, data (base64/dataURL) }
 GET  /health</pre>
+          <p class="hint">Bulk call se pehle numbers ki consent/DND check karein — TRAI rules ka palan zaroori hai.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= LICENSES & STORE ================= -->
+    <section id="tab-licenses" class="panel" hidden>
+      <div class="panel-head"><div><h2>Licenses &amp; Store</h2><p class="sub">Open-source credits and deployment store</p></div></div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>License</h3>
+          <p><b>Khan Sir's AI Bridge</b> is released under the <b>MIT License</b>. You can fork, reuse and rebrand for your own academy.</p>
+          <p class="hint">Source repository: <code>khansirsaiacademy-byte/dialbridge-ai</code></p>
+        </div>
+        <div class="card">
+          <h3>Components</h3>
+          <div class="table-wrap"><table>
+            <tr><th>Component</th><th>License / role</th></tr>
+            <tr><td>Node.js runtime + <code>node:sqlite</code></td><td>MIT · server + embedded database</td></tr>
+            <tr><td>Android agent (Java)</td><td>MIT · SIM call/SMS bridge + in-call UI</td></tr>
+            <tr><td>OpenRouter API</td><td>Optional LLM provider (your API key)</td></tr>
+            <tr><td>Fish Audio STT/TTS</td><td>Optional voice provider settings</td></tr>
+            <tr><td>Traefik / Coolify / Docker</td><td>Deployment stack on <code>calling.khansirai.cloud</code></td></tr>
+          </table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ADMIN ================= -->
+    <section id="tab-admin" class="panel" hidden>
+      <div class="panel-head">
+        <div><h2>Admin</h2><p class="sub">System health, phone tester and rooms</p></div>
+        <div class="head-btns"><button id="adminRefresh" class="small">↻ Refresh</button></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>System Status</h3>
+          <div id="adminStatus" class="kv-list">Loading…</div>
+        </div>
+        <div class="card" id="phoneTesterCard">
+          <h3>📞 Phone Tester</h3>
+          <p class="hint">Server health, paired phone online state, battery/network/SIM status reported by the Android agent.</p>
+          <div class="row">
+            <button id="phoneTesterRun" class="primary">Run Phone Test</button>
+            <button id="adminPairBtn">Create Pairing</button>
+          </div>
+          <div id="phoneTesterResult" class="test-result">Not run yet.</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Rooms / Devices</h3>
+        <div id="adminRooms" class="table-wrap"></div>
+      </div>
     </section>
   </main>
 </div>
+<div id="toast" class="toast" hidden></div>
 <script src="/app.js"></script>
 </body>
 </html>

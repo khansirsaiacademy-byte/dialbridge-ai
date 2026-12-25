@@ -75,4 +75,126 @@ test('health + pairing + device flow + bulk queue + ai fallback', async () => {
 
   const st = await j('/api/status');
   assert.equal(st.body.rooms.length, 1);
+  assert.ok(st.body.counts.queueTotal >= 2);
+  assert.ok(st.body.counts.sms >= 1);
+});
+
+test('settings, queue state, keypad, ivr, api v1, audio, device events', async () => {
+  const pair = await j('/api/pairing', { method: 'POST', body: '{}' });
+  const { roomId, pairingCode } = pair.body;
+  const paired = await j('/api/device/pair', { method: 'POST', body: JSON.stringify({ roomId, pairingCode, deviceName: 'TestPhone2' }) });
+  const token = paired.body.token;
+  const devH = { 'x-room-id': roomId, 'x-device-token': token };
+
+  // settings defaults + update
+  const s0 = await j('/api/settings');
+  assert.equal(s0.status, 200);
+  assert.equal(s0.body.ai.voice, 'Hannah Female');
+  assert.equal(s0.body.queue.state, 'running');
+  assert.ok(Array.isArray(s0.body.ivr.options));
+  const s1 = await j('/api/settings', { method: 'POST', body: JSON.stringify({
+    ai: { voice: 'Aria Female', models: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', ''], latencyPreset: 'fast' },
+    queue: { simSlot: 1, autoCutSec: 20, gapSec: 1 },
+    sms: { delaySec: 6 },
+    ivr: { greeting: 'Hi', options: [{ digit: '1', label: 'Courses', action: 'sms', response: 'Course info coming' }] },
+    webhookUrl: '',
+  }) });
+  assert.equal(s1.status, 200);
+  assert.equal(s1.body.settings.ai.voice, 'Aria Female');
+  assert.equal(s1.body.settings.ai.models[0], 'google/gemini-2.5-flash');
+  assert.equal(s1.body.settings.queue.autoCutSec, 20);
+  assert.equal(s1.body.settings.sms.delaySec, 6);
+  assert.equal(s1.body.settings.ivr.options[0].label, 'Courses');
+
+  // keypad responses seeded + CRUD
+  const kp0 = await j('/api/keypad-responses');
+  assert.ok(kp0.body.length >= 3);
+  const kpAdd = await j('/api/keypad-responses', { method: 'POST', body: JSON.stringify({ digit: '9', label: 'Other', response: 'Team will call' }) });
+  assert.equal(kpAdd.status, 200);
+  const kpDel = await j('/api/keypad-responses/' + kpAdd.body.item.id, { method: 'DELETE' });
+  assert.equal(kpDel.status, 200);
+
+  // audio upload + range fetch
+  const wav = Buffer.from('RIFF0000WAVEfmt ').toString('base64');
+  const up = await j('/api/audio', { method: 'POST', body: JSON.stringify({ filename: 'tone.wav', data: 'data:audio/wav;base64,' + wav }) });
+  assert.equal(up.status, 200);
+  assert.match(up.body.url, /^\/media\/q_/);
+  const media = await fetch(base + up.body.url, { headers: { Range: 'bytes=0-3' } });
+  assert.equal(media.status, 206);
+  assert.equal(Buffer.from(await media.arrayBuffer()).toString(), 'RIFF');
+  const preview = await j('/api/queue/bulk', { method: 'POST', body: JSON.stringify({ roomId, numbersText: '3333333333', mode: 'ai', autoCutSec: 15 }) });
+  assert.equal(preview.body.added, 1);
+
+  // queue state pause/resume + delete
+  assert.equal((await j('/api/queue/state', { method: 'POST', body: JSON.stringify({ action: 'pause' }) })).body.state, 'paused');
+  assert.equal((await j('/api/queue/state', { method: 'POST', body: JSON.stringify({ action: 'start' }) })).body.state, 'running');
+  const qList = await j('/api/queue');
+  const lastQ = qList.body.find((x) => x.number === '3333333333');
+  assert.ok(lastQ);
+  assert.equal((await j('/api/queue/' + lastQ.id, { method: 'DELETE' })).status, 200);
+  assert.equal((await j('/api/queue/clear', { method: 'POST', body: JSON.stringify({ status: 'done' }) })).status, 200);
+
+  // bulk SMS state + stop
+  const bulk = await j('/api/sms/bulk', { method: 'POST', body: JSON.stringify({ roomId, numbersText: '4444444444, Ram\n5555555555, Sita', message: 'Hi {name}', simSlot: 2, delaySec: 1 }) });
+  assert.equal(bulk.status, 200);
+  assert.equal(bulk.body.added, 2);
+  assert.equal((await j('/api/sms/state', { method: 'POST', body: JSON.stringify({ action: 'pause' }) })).body.state, 'paused');
+  assert.equal((await j('/api/sms/state', { method: 'POST', body: JSON.stringify({ action: 'start' }) })).body.state, 'running');
+  assert.equal((await j('/api/sms/state', { method: 'POST', body: JSON.stringify({ action: 'stop' }) })).body.state, 'stopped');
+  const smsRows = await j('/api/sms?limit=500');
+  assert.ok(smsRows.body.some((r) => r.batch_id === bulk.body.batchId));
+  assert.ok(smsRows.body.some((r) => r.batch_id === bulk.body.batchId && r.message === 'Hi Ram'));
+
+  // device events: status, dtmf -> ivr event + queued sms, call_state inbound, sms_received
+  assert.equal((await j('/api/device/event', { method: 'POST', headers: devH, body: JSON.stringify({ type: 'DEVICE_STATUS', battery: 87, network: 'Wi-Fi', simCount: 2, deviceModel: 'TestPhone2', headset: 'Wired 3.5mm', dialerRole: true }) })).status, 200);
+  const dtmf = await j('/api/device/event', { method: 'POST', headers: devH, body: JSON.stringify({ type: 'DTMF', digit: '1', number: '6666666666' }) });
+  assert.equal(dtmf.body.response, 'Course info coming');
+  assert.equal(dtmf.body.action, 'sms');
+  const ivrEvents = await j('/api/ivr/events');
+  assert.equal(ivrEvents.body[0].digit, '1');
+  const inCall = await j('/api/device/event', { method: 'POST', headers: devH, body: JSON.stringify({ type: 'CALL_STATE', state: 'ringing', number: '7777777777' }) });
+  assert.ok(inCall.body.callId > 0);
+  assert.equal((await j('/api/device/event', { method: 'POST', headers: devH, body: JSON.stringify({ type: 'CALL_STATE', state: 'completed', callId: inCall.body.callId, number: '7777777777', durationSec: 12 }) })).status, 200);
+  assert.equal((await j('/api/device/event', { method: 'POST', headers: devH, body: JSON.stringify({ type: 'SMS_RECEIVED', from: '8888888888', body: 'hello back' }) })).status, 200);
+
+  const st = await j('/api/status');
+  const room = st.body.rooms.find((r) => r.room_id === roomId);
+  assert.equal(room.battery, 87);
+  assert.equal(room.network, 'Wi-Fi');
+  assert.equal(room.sim_count, 2);
+  assert.equal(room.dialer_role, 1);
+  assert.ok(st.body.counts.aiCalls >= 0);
+
+  // transcripts by callId ascending
+  await j('/api/transcripts', { method: 'POST', body: JSON.stringify({ callId: 999, roomId, speaker: 'caller', text: 'first' }) });
+  await j('/api/transcripts', { method: 'POST', body: JSON.stringify({ callId: 999, roomId, speaker: 'ai', text: 'second' }) });
+  const tr = await j('/api/transcripts?callId=999');
+  assert.equal(tr.body[0].text, 'first');
+  assert.equal(tr.body[1].text, 'second');
+
+  // API keys + v1 endpoints
+  const key = await j('/api/keys', { method: 'POST', body: JSON.stringify({ name: 'CRM' }) });
+  assert.equal(key.status, 200);
+  assert.match(key.body.key.key, /^ksb_live_/);
+  const bearer = { Authorization: 'Bearer ' + key.body.key.key };
+  assert.equal((await j('/api/v1/status')).status, 401);
+  assert.equal((await j('/api/v1/status', { headers: bearer })).status, 200);
+  const apiCall = await j('/api/v1/calls', { method: 'POST', headers: bearer, body: JSON.stringify({ number: '+919000000001', simSlot: 1 }) });
+  assert.equal(apiCall.status, 200);
+  assert.ok(apiCall.body.callId > 0);
+  const apiEnd = await j('/api/v1/calls/end', { method: 'POST', headers: bearer, body: JSON.stringify({ callId: apiCall.body.callId }) });
+  assert.equal(apiEnd.status, 200);
+  const apiSms = await j('/api/v1/sms/send', { method: 'POST', headers: bearer, body: JSON.stringify({ numbers: ['9000000001', '9000000002'], message: 'API hi' }) });
+  assert.equal(apiSms.status, 200);
+  assert.equal(apiSms.body.accepted, 2);
+  const tooMany = Array.from({ length: 101 }, (_, i) => '9000000' + String(i).padStart(4, '0'));
+  assert.equal((await j('/api/v1/sms/send', { method: 'POST', headers: bearer, body: JSON.stringify({ numbers: tooMany, message: 'x' }) })).status, 400);
+  assert.equal((await j('/api/keys/' + key.body.key.id, { method: 'DELETE' })).status, 200);
+  assert.equal((await j('/api/v1/status', { headers: bearer })).status, 401);
+
+  // webhook test without url -> 400
+  assert.equal((await j('/api/webhook/test', { method: 'POST', body: '{}' })).status, 400);
+  // default room resolution still returns latest
+  const st2 = await j('/api/status');
+  assert.ok(st2.body.rooms.length >= 2);
 });

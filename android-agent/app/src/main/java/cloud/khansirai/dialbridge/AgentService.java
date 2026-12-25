@@ -13,7 +13,13 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -23,6 +29,8 @@ import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
 import android.telephony.PhoneStateListener;
 import android.telephony.SmsManager;
+import android.telephony.SubscriptionInfo;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 
 import org.json.JSONArray;
@@ -36,6 +44,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -51,6 +60,7 @@ public class AgentService extends Service {
     private static final String ACTION_SMS_SENT = "cloud.khansirai.dialbridge.SMS_SENT";
     private static final int NOTIF_ID = 43;
     private static final long POLL_MS = 4000;
+    private static final long STATUS_EVERY_MS = 15000;
 
     private HandlerThread thread;
     private Handler handler;
@@ -59,6 +69,7 @@ public class AgentService extends Service {
     private volatile boolean wasOffhook = false;
     private volatile int currentCallId = 0;
     private volatile int currentJobId = 0;
+    private volatile long lastStatusAt = 0;
 
     private final BroadcastReceiver sentReceiver = new BroadcastReceiver() {
         @Override
@@ -74,7 +85,16 @@ public class AgentService extends Service {
         @Override
         public void onCallStateChanged(int state, String phoneNumber) {
             Context ctx = AgentService.this;
-            if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
+            if (state == TelephonyManager.CALL_STATE_RINGING) {
+                try {
+                    JSONObject ev = new JSONObject();
+                    ev.put("type", "CALL_STATE");
+                    ev.put("state", "ringing");
+                    ev.put("number", phoneNumber == null ? "" : phoneNumber);
+                    reportEvent(ctx, ev);
+                } catch (Exception ignored) {}
+                log(ctx, "Incoming call: " + phoneNumber);
+            } else if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
                 wasOffhook = true;
                 if (callStartMs == 0) callStartMs = System.currentTimeMillis();
                 log(ctx, "Call chal rahi hai (offhook)");
@@ -153,7 +173,14 @@ public class AgentService extends Service {
     private final Runnable pollLoop = new Runnable() {
         @Override
         public void run() {
-            try { pollOnce(); } catch (Exception e) { log(AgentService.this, "Poll error: " + e.getMessage()); }
+            try {
+                pollOnce();
+                long now = System.currentTimeMillis();
+                if (now - lastStatusAt >= STATUS_EVERY_MS) {
+                    lastStatusAt = now;
+                    pushDeviceStatus(AgentService.this);
+                }
+            } catch (Exception e) { log(AgentService.this, "Poll error: " + e.getMessage()); }
             if (handler != null) handler.postDelayed(this, POLL_MS);
         }
     };
@@ -212,22 +239,53 @@ public class AgentService extends Service {
             } else if ("SEND_SMS".equals(type)) {
                 String number = payload.optString("number");
                 String message = payload.optString("message");
+                int simSlot = payload.optInt("simSlot", 1);
                 if (checkSelfPermission(android.Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
                     reportResult(this, jobId, false, "SEND_SMS permission nahi mili", 0, 0, null);
                     return;
                 }
-                SmsManager sm = SmsManager.getDefault();
+                SmsManager sm = smsManagerForSlot(simSlot);
                 Intent sent = new Intent(ACTION_SMS_SENT);
                 sent.putExtra("jobId", jobId);
                 sent.setPackage(getPackageName());
                 PendingIntent pi = PendingIntent.getBroadcast(this, jobId, sent,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 sm.sendTextMessage(number, null, message, pi, null);
-                log(this, "SMS bheja ja raha hai: " + number);
+                log(this, "SMS bheja ja raha hai (SIM " + simSlot + "): " + number);
             }
         } catch (Exception e) {
             log(this, type + " fail: " + e.getMessage());
             reportResult(this, jobId, false, String.valueOf(e.getMessage()), payload.optInt("callId"), 0, "failed");
+        }
+    }
+
+    /** Resolve the SmsManager bound to a physical SIM slot (1-based), falling back to default SIM. */
+    private SmsManager smsManagerForSlot(int simSlot) {
+        try {
+            if (Build.VERSION.SDK_INT >= 22) {
+                SubscriptionManager subMgr = (SubscriptionManager) getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE);
+                if (subMgr != null) {
+                    List<SubscriptionInfo> subs = subMgr.getActiveSubscriptionInfoList();
+                    if (subs != null && !subs.isEmpty()) {
+                        int idx = Math.max(0, Math.min(subs.size() - 1, simSlot - 1));
+                        int subId = subs.get(idx).getSubscriptionId();
+                        if (Build.VERSION.SDK_INT >= 31) return createSmsManagerForSubscriptionId(subId);
+                        return SmsManager.getSmsManagerForSubscriptionId(subId);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log(this, "SIM slot resolve fail: " + e.getMessage());
+        }
+        return SmsManager.getDefault();
+    }
+
+    private SmsManager createSmsManagerForSubscriptionId(int subId) {
+        try {
+            return (SmsManager) SmsManager.class.getMethod("createForSubscriptionId", int.class)
+                    .invoke(null, subId);
+        } catch (Exception e) {
+            return SmsManager.getSmsManagerForSubscriptionId(subId);
         }
     }
 
@@ -244,7 +302,7 @@ public class AgentService extends Service {
             if (tm == null) return "FAIL TelecomManager nahi mila";
             Bundle extras = new Bundle();
             try {
-                java.util.List<PhoneAccountHandle> accounts = tm.getCallCapablePhoneAccounts();
+                List<PhoneAccountHandle> accounts = tm.getCallCapablePhoneAccounts();
                 if (accounts != null && accounts.size() >= simSlot && simSlot >= 1) {
                     extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accounts.get(simSlot - 1));
                 }
@@ -256,7 +314,6 @@ public class AgentService extends Service {
         } catch (Exception e) {
             log(this, "placeCall fail: " + e.getMessage());
         }
-        // Fallback: dialer intent (works when app is in foreground / default dialer).
         try {
             Intent intent = new Intent(Intent.ACTION_CALL);
             intent.setData(uri);
@@ -265,6 +322,131 @@ public class AgentService extends Service {
             return "OK ACTION_CALL intent fallback se call lagi";
         } catch (Exception e) {
             return "FAIL call nahi lagi: " + e.getMessage() + " | Khan Sir AI Bridge ko Default Phone App banao";
+        }
+    }
+
+    /** Collect phone telemetry (battery, network, SIM count, audio route, dialer role) and report to server. */
+    public static void pushDeviceStatus(Context ctx) {
+        try {
+            JSONObject ev = buildDeviceStatus(ctx);
+            reportEvent(ctx, ev);
+        } catch (Exception ignored) {}
+    }
+
+    public static JSONObject buildDeviceStatus(Context ctx) {
+        JSONObject ev = new JSONObject();
+        try {
+            int battery = -1;
+            try {
+                BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+                if (bm != null) battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            } catch (Exception ignored) {}
+            if (battery < 0) {
+                try {
+                    IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+                    Intent bi = ctx.registerReceiver(null, f);
+                    if (bi != null) {
+                        int level = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                        int scale = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                        if (level >= 0 && scale > 0) battery = Math.round(level * 100f / scale);
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            String network = "Offline";
+            try {
+                ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    Network active = cm.getActiveNetwork();
+                    NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+                    if (caps != null) {
+                        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) network = "Wi-Fi";
+                        else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                            TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+                            int type = tm != null ? tm.getDataNetworkType() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+                            network = "Mobile " + networkTypeName(type);
+                        } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) network = "Ethernet";
+                        else network = "Connected";
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            int simCount = 0;
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+                    if (tm != null) simCount = tm.getActiveModemCount();
+                }
+            } catch (Exception ignored) {}
+            if (simCount <= 0) {
+                try {
+                    SubscriptionManager sm = (SubscriptionManager) ctx.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+                    if (sm != null) {
+                        List<SubscriptionInfo> subs = sm.getActiveSubscriptionInfoList();
+                        simCount = subs == null ? 0 : subs.size();
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            String headset = "—";
+            try {
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    AudioDeviceInfo[] outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                    boolean wired = false, usb = false, bt = false, speaker = false, earpiece = false;
+                    for (AudioDeviceInfo d : outs) {
+                        int t = d.getType();
+                        if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) wired = true;
+                        else if (t == AudioDeviceInfo.TYPE_USB_HEADSET || t == AudioDeviceInfo.TYPE_USB_DEVICE) usb = true;
+                        else if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) bt = true;
+                        else if (t == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) speaker = true;
+                        else if (t == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) earpiece = true;
+                    }
+                    if (usb) headset = "USB";
+                    else if (wired) headset = "Wired 3.5mm";
+                    else if (bt) headset = "Bluetooth";
+                    else if (speaker) headset = "Speaker";
+                    else if (earpiece) headset = "Earpiece";
+                }
+            } catch (Exception ignored) {}
+
+            boolean dialerRole = false;
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.app.role.RoleManager rm = (android.app.role.RoleManager) ctx.getSystemService(Context.ROLE_SERVICE);
+                    if (rm != null) dialerRole = rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER);
+                }
+            } catch (Exception ignored) {}
+
+            ev.put("type", "DEVICE_STATUS");
+            ev.put("battery", battery);
+            ev.put("network", network);
+            ev.put("simCount", simCount);
+            ev.put("deviceModel", Build.MANUFACTURER + " " + Build.MODEL);
+            ev.put("headset", headset);
+            ev.put("dialerRole", dialerRole);
+
+            prefs(ctx).edit()
+                    .putInt("lastBattery", battery)
+                    .putString("lastNetwork", network)
+                    .putInt("lastSimCount", simCount)
+                    .putString("lastHeadset", headset)
+                    .apply();
+        } catch (Exception ignored) {}
+        return ev;
+    }
+
+    private static String networkTypeName(int type) {
+        switch (type) {
+            case TelephonyManager.NETWORK_TYPE_NR: return "5G";
+            case TelephonyManager.NETWORK_TYPE_LTE: return "4G";
+            case TelephonyManager.NETWORK_TYPE_HSPAP:
+            case TelephonyManager.NETWORK_TYPE_HSDPA:
+            case TelephonyManager.NETWORK_TYPE_HSUPA:
+            case TelephonyManager.NETWORK_TYPE_UMTS: return "3G";
+            case TelephonyManager.NETWORK_TYPE_EDGE:
+            case TelephonyManager.NETWORK_TYPE_GPRS: return "2G";
+            default: return "Data";
         }
     }
 

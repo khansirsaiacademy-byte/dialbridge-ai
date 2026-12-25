@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     private static final String DEFAULT_SERVER = "https://calling.khansirai.cloud";
 
     private EditText serverInput, roomInput, codeInput;
-    private TextView statusText, logText;
+    private TextView statusText, logText, phoneBattery, phoneNetwork, phoneSim, phoneHeadset;
     private ScrollView logScroll;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -54,6 +54,10 @@ public class MainActivity extends Activity {
         statusText = findViewById(R.id.statusText);
         logText = findViewById(R.id.logText);
         logScroll = findViewById(R.id.logScroll);
+        phoneBattery = findViewById(R.id.phoneBattery);
+        phoneNetwork = findViewById(R.id.phoneNetwork);
+        phoneSim = findViewById(R.id.phoneSim);
+        phoneHeadset = findViewById(R.id.phoneHeadset);
 
         SharedPreferences p = AgentService.prefs(this);
         serverInput.setText(p.getString("serverUrl", DEFAULT_SERVER));
@@ -64,9 +68,7 @@ public class MainActivity extends Activity {
         Button btnStop = findViewById(R.id.btnStop);
         Button btnBattery = findViewById(R.id.btnBattery);
         Button btnDefaultDialer = findViewById(R.id.btnDefaultDialer);
-        if (btnDefaultDialer != null) {
-            btnDefaultDialer.setOnClickListener(v -> requestDefaultDialerRole());
-        }
+        if (btnDefaultDialer != null) btnDefaultDialer.setOnClickListener(v -> requestDefaultDialerRole());
 
         btnPair.setOnClickListener(v -> pairAndStart());
         btnStop.setOnClickListener(v -> {
@@ -111,11 +113,11 @@ public class MainActivity extends Activity {
                 AgentService.prefs(this).edit()
                         .putString("serverUrl", server).putString("roomId", room)
                         .putString("deviceToken", token).putBoolean("enabled", true).apply();
-                AgentService.log(this, "Pairing kamyab! Room=" + room);
+                AgentService.log(this, "Bridge Successful — Connected! Room=" + room);
                 ui.post(() -> {
                     requestPermissionsIfNeeded();
                     startAgentService();
-                    Toast.makeText(this, "Pair ho gaya! Permissions ALLOW karo (Call/SMS)", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Bridge Successful — Connected!", Toast.LENGTH_LONG).show();
                     refreshUi();
                 });
             } catch (Exception e) {
@@ -131,19 +133,32 @@ public class MainActivity extends Activity {
         SharedPreferences p = AgentService.prefs(this);
         boolean running = p.getBoolean("running", false);
         boolean enabled = p.getBoolean("enabled", false);
-        String status = running ? "Status: CHAL RAHA HAI — SIM calls/SMS ke liye taiyar"
-                : enabled ? "Status: shuru ho raha hai…" : "Status: band hai — Pair & Start dabao";
+        String status = running ? "Bridge Successful — Connected\nSIM calls + SMS + IVR ready"
+                : enabled ? "Bridge starting…" : "Bridge not connected — Pair & Connect dabayein";
         boolean callPerm = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
         boolean smsPerm = checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED;
-        statusText.setText(status + "\nCall permission: " + (callPerm ? "MILI" : "NAHI") + " | SMS permission: " + (smsPerm ? "MILI" : "NAHI"));
-        logText.setText(p.getString("log", ""));
+        statusText.setText(status + "\nCall permission: " + (callPerm ? "OK" : "MISSING") + " | SMS permission: " + (smsPerm ? "OK" : "MISSING"));
+        statusText.setTextColor(running ? 0xFF8CF2B8 : 0xFFFFFFFF);
+
+        int battery = p.getInt("lastBattery", -1);
+        String network = p.getString("lastNetwork", "—");
+        int simCount = p.getInt("lastSimCount", 0);
+        String headset = p.getString("lastHeadset", "—");
+        if (phoneBattery != null) phoneBattery.setText("🔋 Battery " + (battery >= 0 ? battery + "%" : "—"));
+        if (phoneNetwork != null) phoneNetwork.setText("📶 " + (network.isEmpty() ? "—" : network));
+        if (phoneSim != null) phoneSim.setText("📱 SIM " + (simCount > 0 ? "×" + simCount : "—"));
+        if (phoneHeadset != null) phoneHeadset.setText("🎧 " + (headset == null || headset.isEmpty() ? "—" : headset));
+
+        String log = p.getString("log", "");
+        logText.setText(log);
         logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
     }
 
     private void requestPermissionsIfNeeded() {
         List<String> needed = new ArrayList<>();
         String[] perms = { Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS,
-                Manifest.permission.READ_PHONE_STATE, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS };
+                Manifest.permission.READ_PHONE_STATE, Manifest.permission.RECEIVE_SMS,
+                Manifest.permission.READ_SMS, Manifest.permission.MODIFY_AUDIO_SETTINGS };
         for (String perm : perms) {
             if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) needed.add(perm);
         }
@@ -184,7 +199,6 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             AgentService.log(this, "RoleManager fail: " + e.getMessage());
         }
-        // Fallback: system default-apps settings.
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
         } catch (Exception e) {

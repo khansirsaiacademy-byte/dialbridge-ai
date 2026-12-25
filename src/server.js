@@ -172,6 +172,20 @@ function readRawBody(req, maxBytes = STT_MAX_BYTES) {
 const logCall = (id, status) => db.prepare('UPDATE calls SET status=?, updated_at=? WHERE id=?').run(status, now(), id);
 const ttsCache = new Map();
 const TTS_CACHE_MAX = 60;
+async function synthesizeTtsCached({ text, voice = '', language = '', rate = 0 }) {
+  const textClean = String(text || '').trim().slice(0, 4000);
+  if (!textClean) throw new Error('text required');
+  const voiceName = pickVoice(String(voice || ''), String(language || ''));
+  const ratePct = clampInt(rate, 0, -40, 60);
+  const cacheKey = `${voiceName}|${ratePct}|${textClean}`;
+  let audio = ttsCache.get(cacheKey);
+  if (!audio) {
+    audio = await synthesizeEdgeTts({ text: textClean, voice: voiceName, language, rate: ratePct });
+    ttsCache.set(cacheKey, audio);
+    if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
+  }
+  return { audio, voice: voiceName, rate: ratePct };
+}
 function addJob(roomId, type, payload, callId = null) {
   const info = db.prepare('INSERT INTO jobs (room_id,type,payload,call_id,created_at,updated_at) VALUES (?,?,?,?,?,?)')
     .run(roomId, type, JSON.stringify(payload), callId, now(), now());
@@ -387,6 +401,16 @@ function buildQueueContext(item) {
     audioRoute: item.mode === 'ai' ? getSetting('ai').audioRoute : q.audioRoute,
   };
 }
+function effectiveAudioRoute(route, room) {
+  const r = String(route || '').trim() || 'Phone Speaker';
+  const headset = String(room?.headset || '').trim();
+  // Wired/USB/Bluetooth route only exists when the phone actually reports that accessory.
+  // Otherwise force the acoustic speaker path so the caller still hears the AI voice.
+  if (/3\.5|wired|usb|bluetooth/i.test(r) && headset && !/wired|usb|bluetooth/i.test(headset)) {
+    return 'Phone Speaker';
+  }
+  return r;
+}
 function createCall(body, defaults = {}) {
   const number = str(body.number ?? '', 40).replace(/[^\d+]/g, '');
   if (!number) throw new HttpError(400, 'number required');
@@ -396,7 +420,10 @@ function createCall(body, defaults = {}) {
   const source = str(body.source || defaults.source || 'single', 20);
   const aiMode = bool(body.aiMode, defaults.aiMode || false) || source === 'ai' || source === 'ai_bulk';
   const language = str(body.language || defaults.language || 'Auto / Hinglish', 60);
-  const audioRoute = str(body.audioRoute || defaults.audioRoute || getSetting('ai').audioRoute || 'Phone Speaker', 80);
+  const audioRoute = effectiveAudioRoute(
+    str(body.audioRoute || defaults.audioRoute || getSetting('ai').audioRoute || 'Phone Speaker', 80),
+    room,
+  );
   const maxDurationSec = clampInt(body.maxDurationSec ?? defaults.maxDurationSec, 180, 15, 3600);
   const ringTimeoutSec = clampInt(body.ringTimeoutSec ?? defaults.ringTimeoutSec, 35, 5, 300);
   const autoCutSec = clampInt(body.autoCutSec ?? defaults.autoCutSec, 35, 3, 900);
@@ -596,7 +623,8 @@ async function aiReply({ transcript, history = [], systemPrompt = '', greeting =
   const langLine = language || ai.language
     ? ` Preferred caller language: ${language || ai.language}. Reply in the caller's language (Hindi/Hinglish/English) naturally.`
     : '';
-  const sys = sysBase + langLine;
+  const sys = sysBase + langLine +
+    ' Keep every phone reply very short: one or two sentences, about 25 words maximum, so it speaks fast.';
   const greet = greeting || ai.openingGreeting;
   const messages = [{ role: 'system', content: sys }];
   const hist = Array.isArray(history) ? history.slice(-20) : [];
@@ -611,16 +639,24 @@ async function aiReply({ transcript, history = [], systemPrompt = '', greeting =
   let lastErr = '';
 
   if (mode === 'groq') {
-    const groqModels = [...new Set([GROQ_MODEL, 'qwen/qwen3.8-27b'].filter(Boolean))];
+    // Fast phone-call chain: primary model with low reasoning effort first (gpt-oss-120b
+    // otherwise spends seconds on hidden reasoning), then an instant model, then the rest.
+    const groqModels = [...new Set([
+      GROQ_MODEL,
+      process.env.GROQ_FAST_MODEL || 'llama-3.1-8b-instant',
+      'qwen/qwen3.8-27b',
+    ].filter(Boolean))];
     for (const model of groqModels) {
       try {
+        const body = { model, messages, max_tokens: 120, temperature: 0.6 };
+        if (/gpt-oss/i.test(model)) body.reasoning_effort = 'low';
         const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${GROQ_API_KEY}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ model, messages, max_tokens: 220, temperature: 0.7 }),
+          body: JSON.stringify(body),
           signal: AbortSignal.timeout(20000),
         });
         if (!r.ok) {
@@ -823,25 +859,20 @@ async function handleRequest(req, res) {
     const text = str(b.text || '', 4000);
     if (!text.trim()) return json(res, 400, { error: 'text required' });
     const language = str(b.language || '', 60);
-    const voice = pickVoice(str(b.voice || '', 120), language);
-    const rate = clampInt(b.rate, 0, -40, 60);
-    const cacheKey = `${voice}|${rate}|${text}`;
-    let audio = ttsCache.get(cacheKey);
-    if (!audio) {
-      try {
-        audio = await synthesizeEdgeTts({ text, voice, language, rate });
-      } catch (e) {
-        return json(res, 502, { error: 'TTS failed: ' + String(e?.message || e) });
-      }
-      ttsCache.set(cacheKey, audio);
-      if (ttsCache.size > TTS_CACHE_MAX) ttsCache.delete(ttsCache.keys().next().value);
+    const voice = str(b.voice || '', 120);
+    let out;
+    try {
+      out = await synthesizeTtsCached({ text, voice, language, rate: b.rate });
+    } catch (e) {
+      return json(res, 502, { error: 'TTS failed: ' + String(e?.message || e) });
     }
+    const audio = out.audio;
     res.writeHead(200, {
       'Content-Type': 'audio/mpeg',
       'Content-Length': audio.length,
       'Cache-Control': 'private, max-age=3600',
       'X-TTS-Provider': 'edge-neural',
-      'X-TTS-Voice': voice,
+      'X-TTS-Voice': out.voice,
     });
     return res.end(audio);
   }
@@ -1046,6 +1077,23 @@ async function handleRequest(req, res) {
       if (b.callId && out.reply) {
         db.prepare('INSERT INTO transcripts (call_id,room_id,speaker,text,created_at) VALUES (?,?,?,?,?)')
           .run(b.callId, b.roomId || null, 'ai', out.reply, now());
+      }
+      // Optional one-round-trip audio: synthesize Edge TTS right after the reply so the
+      // browser does not need a second HTTP round trip before playback.
+      if (out.reply && b.withAudio) {
+        try {
+          const tts = await synthesizeTtsCached({
+            text: out.reply,
+            voice: b.voice || '',
+            language: b.language || '',
+            rate: b.rate,
+          });
+          out.audioBase64 = tts.audio.toString('base64');
+          out.audioMime = 'audio/mpeg';
+          out.voice = tts.voice;
+        } catch (e) {
+          out.ttsError = String(e?.message || e);
+        }
       }
       return json(res, 200, out);
     } catch (e) { return json(res, 200, { mode: 'error', reply: '', detail: String(e.message || e) }); }

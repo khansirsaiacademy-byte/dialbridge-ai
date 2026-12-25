@@ -245,9 +245,9 @@ function populateSettings(s) {
 }
 function setLatency(preset, persist = true) {
   latencyPreset = ['fast', 'balanced', 'relaxed'].includes(preset) ? preset : 'balanced';
-  const msMap = { fast: 500, balanced: 650, relaxed: 950 };
+  const msMap = { fast: 380, balanced: 520, relaxed: 780 };
   $$('.latency-btn').forEach((b) => b.classList.toggle('active', b.dataset.preset === latencyPreset));
-  if ($('#latencyValue')) $('#latencyValue').textContent = (msMap[latencyPreset] || 650) + 'ms';
+  if ($('#latencyValue')) $('#latencyValue').textContent = (msMap[latencyPreset] || 520) + 'ms';
   if (persist && settings?.ai) settings.ai.latencyPreset = latencyPreset;
 }
 $$('.latency-btn').forEach((b) => b.addEventListener('click', () => setLatency(b.dataset.preset)));
@@ -816,24 +816,80 @@ async function routeAudioToAiSink(audio) {
   if (!sink || !audio || typeof audio.setSinkId !== 'function') return;
   try { await audio.setSinkId(sink); } catch { /* sink unplugged — keep system default */ }
 }
-async function speak(text, langHint = '') {
+let lastAiSpokenText = '';
+let lastAiSpokenAt = 0;
+let lastAiSpokenEndAt = 0;
+function markAiSpoken(text) {
+  lastAiSpokenText = String(text || '');
+  lastAiSpokenAt = Date.now();
+  lastAiSpokenEndAt = 0;
+}
+function markAiSpokenEnd(text) {
+  if (String(text || '') === lastAiSpokenText) lastAiSpokenEndAt = Date.now();
+}
+function useBrowserTts() {
+  return /browser/i.test(String(settings?.ai?.ttsModel || $('#aiTtsModel')?.value || ''));
+}
+function setLoopMicEnabled(loop, enabled) {
+  if (!loop?.stream) return;
+  try { loop.stream.getAudioTracks().forEach((t) => { t.enabled = !!enabled; }); } catch {}
+}
+function base64ToBlob(b64, mime = 'audio/mpeg') {
+  const bin = atob(String(b64 || ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+function normalizeSpeechWords(text) {
+  return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+function isSelfEchoText(text) {
+  const t = normalizeSpeechWords(text);
+  if (!t) return true;
+  const ref = normalizeSpeechWords(lastAiSpokenText);
+  const nowMs = Date.now();
+  if (!ref || nowMs - lastAiSpokenAt > 15000) return false;
+  const endedAt = lastAiSpokenEndAt || lastAiSpokenAt;
+  const sinceEnd = nowMs - endedAt;
+  if (sinceEnd > 8000) return false;
+  if (t === ref) return true;
+  if (t.length >= 12 && (t.includes(ref) || ref.includes(t))) return true;
+  const words = t.split(' ').filter(Boolean);
+  // A one/two-word caller line ("hello", "haan ji") must never be eaten by the echo guard.
+  if (words.length <= 2) return false;
+  const refWords = new Set(ref.split(' '));
+  let hits = 0;
+  for (const w of words) if (refWords.has(w)) hits++;
+  const ratio = hits / words.length;
+  if (sinceEnd <= 3000) return ratio >= 0.8;
+  return ratio >= 0.9 && t.length >= 20;
+}
+async function speak(text, langHint = '', preloadedBlob = null) {
   const clean = String(text || '').replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
   if (!clean) return;
   stopSpeaking();
+  markAiSpoken(clean);
   const seq = ttsSeq;
-  const voice = edgeVoiceForCall(langHint);
-  const rate = /relaxed/i.test(latencyPreset) ? -6 : /fast/i.test(latencyPreset) ? 8 : 0;
   try {
-    const r = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': tok() },
-      body: JSON.stringify({ text: clean, voice, language: langHint, rate }),
-    });
-    if (!r.ok) {
-      const j = await r.json().catch(() => ({}));
-      throw new Error(j.error || ('TTS HTTP ' + r.status));
+    if (useBrowserTts() && !preloadedBlob) {
+      await speakBrowser(clean, langHint);
+      return;
     }
-    const blob = await r.blob();
+    const voice = edgeVoiceForCall(langHint);
+    const rate = /relaxed/i.test(latencyPreset) ? -6 : /fast/i.test(latencyPreset) ? 8 : 0;
+    let blob = preloadedBlob;
+    if (!blob) {
+      const r = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-token': tok() },
+        body: JSON.stringify({ text: clean, voice, language: langHint, rate }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || ('TTS HTTP ' + r.status));
+      }
+      blob = await r.blob();
+    }
     if (seq !== ttsSeq) return;
     if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} }
     ttsUrl = URL.createObjectURL(blob);
@@ -860,6 +916,8 @@ async function speak(text, langHint = '') {
     });
   } catch (e) {
     if (seq === ttsSeq) await speakBrowser(clean, langHint);
+  } finally {
+    markAiSpokenEnd(clean);
   }
 }
 function renderTranscript(items) {
@@ -897,17 +955,18 @@ async function syncCallTranscript(callId) {
 // ---------- Automatic AI conversation loop (caller audio -> STT -> AI -> TTS) ----------
 const AI_LOOP_DEFAULTS = {
   answerWaitMs: 8000,
-  pollMs: 1200,
-  flushMs: 520,
-  startRms: 0.03,
-  silenceRms: 0.017,
+  pollMs: 900,
+  flushMs: 180,
+  startRms: 0.022,
+  silenceRms: 0.014,
   noiseAlpha: 0.05,
-  minSegmentMs: 450,
-  maxSegmentMs: 12000,
-  tickMs: 70,
+  minSegmentMs: 320,
+  maxSegmentMs: 10000,
+  tickMs: 50,
   maxUploadBytes: 8 * 1024 * 1024,
 };
-const AI_SILENCE_BY_PRESET = { fast: 800, balanced: 1050, relaxed: 1350 };
+// Shorter endpointing cuts the dead air after a short word like "hello" without clipping longer sentences.
+const AI_SILENCE_BY_PRESET = { fast: 380, balanced: 520, relaxed: 780 };
 const AI_FINAL_STATUSES = new Set(['completed', 'failed', 'ended', 'cancelled', 'missed', 'rejected', 'busy', 'no_answer', 'disconnected']);
 let aiLoop = null;
 const aiAutoTried = new Set();
@@ -920,11 +979,12 @@ function syncAiPhaseLine(loop) {
   const hint = $('#aiLoopHint');
   if (!hint || !loop || aiLoop !== loop) return;
   const phase = loop.phase || 'connecting';
+  const timing = loop.lastLatencyMs ? ` · last reply ${(loop.lastLatencyMs / 1000).toFixed(1)}s` : '';
   const msg = {
     connecting: 'Mic connect kar raha hai…',
     waiting: 'Call ka jawab aa raha hai… jaise hi phone utha, AI greeting bolegi.',
     greeting: 'AI greeting bol rahi hai…',
-    listening: '🎧 Sun raha hoon — caller bolna shuru kare…',
+    listening: `🎧 Sun raha hoon — caller bolna shuru kare…${timing}`,
     transcribing: '📝 Caller ki baat text me badal rahi hai…',
     thinking: '🧠 AI jawab soch raha hai…',
     speaking: '🔊 AI bol raha hai… (mic pause, echo se bachne ke liye)',
@@ -953,7 +1013,10 @@ function pickRecorderMime() {
   return list.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || '';
 }
 async function openLoopAudio() {
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  const audio = {
+    echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
+    googEchoCancellation: true, googNoiseSuppression: true, googAutoGainControl: true,
+  };
   const deviceId = settings?.ai?.micDeviceId || '';
   if (deviceId) {
     try { return await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: deviceId } } }); }
@@ -995,6 +1058,7 @@ function aiTextLooksLikeNoise(text) {
 }
 function startCallerSegment(loop) {
   if (!loop.stream || typeof MediaRecorder === 'undefined') return;
+  setLoopMicEnabled(loop, true);
   try {
     const mime = pickRecorderMime();
     const rec = mime
@@ -1050,7 +1114,7 @@ function startAiVad(loop) {
     if (!loop.recorder) {
       if (rms > startThreshold) {
         speechFrames++;
-        if (speechFrames >= 3) { speechFrames = 0; startCallerSegment(loop); }
+        if (speechFrames >= 2) { speechFrames = 0; startCallerSegment(loop); }
       } else {
         speechFrames = 0;
         loop.noiseFloor = loop.noiseFloor * (1 - AI_LOOP_DEFAULTS.noiseAlpha) + rms * AI_LOOP_DEFAULTS.noiseAlpha;
@@ -1070,21 +1134,29 @@ function startAiVad(loop) {
 }
 async function runAiTurn(loop, text) {
   const lang = aiLoopLang();
+  const browserTts = useBrowserTts();
   pushHistory('caller', text, true);
   // history already contains the current caller line; send everything before it so
   // the server's transcript parameter is not appended twice.
   const priorHistory = history.slice(0, -1);
   setAiPhase(loop, 'thinking');
+  const aiStart = performance.now();
   let j;
   try {
     j = await api('/api/ai/reply', { method: 'POST', body: JSON.stringify({
       transcript: text, history: priorHistory, systemPrompt: $('#aiPrompt')?.value || '', greeting: $('#aiGreeting')?.value || '',
       language: lang, roomId: currentRoom, callId: loop.callId,
+      // When Edge TTS is active, synthesize the MP3 right after the AI reply so playback
+      // starts without a second HTTP round trip.
+      withAudio: !browserTts,
+      voice: edgeVoiceForCall(lang),
+      rate: /relaxed/i.test(latencyPreset) ? -6 : /fast/i.test(latencyPreset) ? 8 : 0,
     }) });
   } catch (e) {
     toast('AI reply error: ' + e.message, 5000);
     return;
   }
+  const aiMs = Math.round(performance.now() - aiStart);
   if (aiLoop !== loop || !loop.active) return;
   if (!j.reply) {
     if (j.mode === 'manual') toast("Server pe GROQ_API_KEY set nahi hai — manual reply box use karein.", 5000);
@@ -1094,7 +1166,14 @@ async function runAiTurn(loop, text) {
   pushHistory('ai', j.reply, false);
   loop.paused = true;
   setAiPhase(loop, 'speaking');
-  await speak(j.reply, lang);
+  const preloaded = j.audioBase64 ? base64ToBlob(j.audioBase64, j.audioMime || 'audio/mpeg') : null;
+  const speakStart = performance.now();
+  await speak(j.reply, lang, preloaded);
+  const speakMs = Math.round(performance.now() - speakStart);
+  const sttMs = Number(loop.timings?.sttMs) || 0;
+  loop.lastLatencyMs = sttMs + aiMs;
+  loop.timings = { sttMs, aiMs, speakMs };
+  console.info('[AI loop timing]', loop.timings);
   if (aiLoop !== loop || !loop.active) return;
   await aiDelay(AI_LOOP_DEFAULTS.flushMs);
 }
@@ -1102,8 +1181,12 @@ async function handleCallerAudio(loop, blob, durMs) {
   if (aiLoop !== loop || !loop.active) return;
   if (blob.size > AI_LOOP_DEFAULTS.maxUploadBytes) return;
   loop.processing = true;
+  // Half-duplex guard: the laptop mic is physically muted while STT/AI/TTS runs,
+  // so the phone never re-uploads the laptop speaker's own AI voice.
+  setLoopMicEnabled(loop, false);
   setAiPhase(loop, 'transcribing');
   const lang = aiLoopLang();
+  const sttStart = performance.now();
   try {
     const r = await fetch('/api/stt?language=' + encodeURIComponent(lang), {
       method: 'POST',
@@ -1111,10 +1194,11 @@ async function handleCallerAudio(loop, blob, durMs) {
       body: blob,
     });
     const j = await r.json().catch(() => ({}));
+    loop.timings = { ...(loop.timings || {}), sttMs: Math.round(performance.now() - sttStart) };
     if (aiLoop !== loop || !loop.active) return;
     if (!r.ok) throw new Error(j.error || ('STT HTTP ' + r.status));
     const text = String(j.text || '').trim();
-    if (!text || aiTextLooksLikeNoise(text)) return;
+    if (!text || aiTextLooksLikeNoise(text) || isSelfEchoText(text)) return;
     await runAiTurn(loop, text);
   } catch (e) {
     if (aiLoop === loop) toast('STT error: ' + (e?.message || e), 5000);
@@ -1122,6 +1206,7 @@ async function handleCallerAudio(loop, blob, durMs) {
     if (aiLoop === loop && loop.active) {
       loop.processing = false;
       loop.paused = false;
+      setLoopMicEnabled(loop, true);
       loop.noiseFloor = 0.012;
       loop.silenceSince = 0;
       if (loop.recorder) stopCallerSegment(loop);
@@ -1142,7 +1227,7 @@ function startRecognitionFallback(loop) {
     if (aiLoop !== loop || !loop.active || loop.paused || loop.processing) return;
     const last = e.results[e.results.length - 1];
     const text = String(last?.[0]?.transcript || '').trim();
-    if (!text || aiTextLooksLikeNoise(text)) return;
+    if (!text || aiTextLooksLikeNoise(text) || isSelfEchoText(text)) return;
     loop.processing = true;
     runAiTurn(loop, text).catch(() => {}).finally(() => {
       if (aiLoop === loop && loop.active) { loop.processing = false; loop.paused = false; setAiPhase(loop, 'listening'); }
@@ -1165,7 +1250,7 @@ async function startAiConversationLoop(callId) {
     callId, active: true, phase: 'connecting', paused: true, processing: false, greeted: false,
     stream: null, ctx: null, source: null, analyser: null, samples: null,
     recorder: null, chunks: [], segStart: 0, silenceSince: 0,
-    silenceMs: AI_SILENCE_BY_PRESET[latencyPreset] || 1050,
+    silenceMs: AI_SILENCE_BY_PRESET[latencyPreset] || 520,
     noiseFloor: 0.012, vadTimer: null, fallbackRec: null,
   };
   aiLoop = loop;
@@ -1198,11 +1283,13 @@ async function startAiConversationLoop(callId) {
     if (greeting && !loop.greeted) {
       loop.greeted = true;
       loop.paused = true;
+      setLoopMicEnabled(loop, false);
       pushHistory('ai', greeting, true);
       setAiPhase(loop, 'greeting');
       await speak(greeting, aiLoopLang());
       if (aiLoop !== loop || !loop.active) return;
       await aiDelay(AI_LOOP_DEFAULTS.flushMs);
+      setLoopMicEnabled(loop, true);
     }
     loop.noiseFloor = 0.012;
     loop.paused = false;

@@ -166,3 +166,7 @@ tr:last-child td { border-bottom: 0; }
   .form-grid, .form-grid.three, .form-grid.four, .two-col { grid-template-columns: 1fr; }
   .form-grid .span-2 { grid-column: span 1; }
 }
+
+/* Automatic AI conversation loop */
+#aiLiveBadge.online { background: #124b33; color: #a9f5c8; }
+#aiLoopHint { margin-top: 6px; line-height: 1.45; }

@@ -16,6 +16,8 @@ const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const GROQ_STT_MODEL = process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo';
+const STT_MAX_BYTES = 8 * 1024 * 1024;
 const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-4o-mini';
 const AI_PROVIDER = String(process.env.AI_PROVIDER || '').toLowerCase();
 const DB_PATH = process.env.DB_PATH || join(ROOT, 'data', 'dialbridge.db');
@@ -88,6 +90,7 @@ ensureColumn('calls', 'language', "TEXT DEFAULT 'Auto / Hinglish'");
 ensureColumn('calls', 'ai_mode', 'INTEGER DEFAULT 0');
 ensureColumn('calls', 'max_duration_sec', 'INTEGER DEFAULT 0');
 ensureColumn('calls', 'digits', "TEXT DEFAULT ''");
+ensureColumn('calls', 'ring_timeout_sec', 'INTEGER DEFAULT 0');
 ensureColumn('queue_items', 'auto_cut_sec', 'INTEGER DEFAULT 35');
 ensureColumn('queue_items', 'mode', "TEXT DEFAULT 'calls'");
 ensureColumn('queue_items', 'result', "TEXT DEFAULT ''");
@@ -136,6 +139,32 @@ function readBody(req, maxBytes = 1_000_000) {
     req.on('end', () => {
       if (done) return;
       try { resolve(data ? JSON.parse(data) : {}); } catch { resolve({}); }
+    });
+    req.on('error', (e) => { if (!done) { done = true; reject(e); } });
+  });
+}
+// Raw binary body reader for audio uploads (STT). Streams chunks into a Buffer and
+// enforces the byte cap before anything reaches memory-heavy work.
+function readRawBody(req, maxBytes = STT_MAX_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    req.on('data', (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > maxBytes) {
+        done = true;
+        reject(new HttpError(413, `payload too large (max ${Math.round(maxBytes / (1024 * 1024))} MB)`));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      resolve(Buffer.concat(chunks));
     });
     req.on('error', (e) => { if (!done) { done = true; reject(e); } });
   });
@@ -370,9 +399,9 @@ function createCall(body, defaults = {}) {
   const autoCutSec = clampInt(body.autoCutSec ?? defaults.autoCutSec, 35, 3, 900);
   const name = str(body.name || '', 80);
   const info = db.prepare(`INSERT INTO calls
-    (room_id,number,name,sim_slot,language,ai_mode,max_duration_sec,status,source,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(room.room_id, number, name, simSlot, language, aiMode ? 1 : 0, maxDurationSec, 'calling', source, now(), now());
+    (room_id,number,name,sim_slot,language,ai_mode,max_duration_sec,ring_timeout_sec,status,source,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(room.room_id, number, name, simSlot, language, aiMode ? 1 : 0, maxDurationSec, ringTimeoutSec, 'calling', source, now(), now());
   const callId = Number(info.lastInsertRowid);
   const payload = {
     number, name, simSlot, callId, ringTimeoutSec, maxDurationSec, autoCutSec,
@@ -414,9 +443,9 @@ function queueRunner() {
   const ctx = buildQueueContext(item);
   const aiMode = ctx.aiMode;
   const call = db.prepare(`INSERT INTO calls
-    (room_id,number,name,sim_slot,language,ai_mode,max_duration_sec,status,source,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(room.room_id, item.number, item.name, ctx.simSlot, ctx.language, aiMode ? 1 : 0, ctx.maxDurationSec, 'calling', aiMode ? 'ai_bulk' : 'bulk', now(), now());
+    (room_id,number,name,sim_slot,language,ai_mode,max_duration_sec,ring_timeout_sec,status,source,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(room.room_id, item.number, item.name, ctx.simSlot, ctx.language, aiMode ? 1 : 0, ctx.maxDurationSec, ctx.ringTimeoutSec, 'calling', aiMode ? 'ai_bulk' : 'bulk', now(), now());
   const callId = Number(call.lastInsertRowid);
   addJob(room.room_id, 'CALL', {
     number: item.number, name: item.name, simSlot: ctx.simSlot,
@@ -428,6 +457,58 @@ function queueRunner() {
     .run(callId, room.room_id, now(), item.id);
 }
 setInterval(queueRunner, 2000).unref?.();
+
+// ---- Stale call watchdog: a phone that never reports active/idle must not block the queue ----
+const WATCHDOG_RING_GRACE_MS = 12_000;
+const WATCHDOG_ACTIVE_GRACE_MS = 30_000;
+function closeStuckQueueItem(callId, itemStatus, result) {
+  db.prepare("UPDATE queue_items SET status=?, result=?, updated_at=? WHERE call_id=? AND status NOT IN ('done','failed')")
+    .run(itemStatus, str(result || '', 500), now(), callId);
+}
+function staleCallSweep() {
+  const t = now();
+  // Queue rows stuck in 'calling' whose call already finished (or vanished) get reconciled.
+  const stuckItems = db.prepare("SELECT * FROM queue_items WHERE status='calling'").all();
+  for (const it of stuckItems) {
+    const call = it.call_id ? db.prepare('SELECT * FROM calls WHERE id=?').get(it.call_id) : null;
+    if (!call) {
+      db.prepare("UPDATE queue_items SET status='failed', result=?, updated_at=? WHERE id=?").run('call row missing (watchdog)', t, it.id);
+    } else if (FINAL_CALL_STATUSES.has(call.status)) {
+      const ok = call.status === 'completed';
+      db.prepare('UPDATE queue_items SET status=?, result=?, updated_at=? WHERE id=?')
+        .run(ok ? 'done' : 'failed', str(call.status + ' (reconciled)', 500), t, it.id);
+    }
+  }
+  const live = db.prepare("SELECT * FROM calls WHERE status IN ('calling','active')").all();
+  if (!live.length) return;
+  const q = sanitizeQueue(getSetting('queue'));
+  const aiCfg = getSetting('ai');
+  for (const c of live) {
+    const idleMs = t - (Number(c.updated_at) || 0);
+    const ringSec = Number(c.ring_timeout_sec) > 0 ? Number(c.ring_timeout_sec) : (q.ringTimeoutSec || 30);
+    const maxDurSec = Number(c.max_duration_sec) > 0 ? Number(c.max_duration_sec) : (aiCfg.maxDurationSec || 180);
+    let nextStatus = '';
+    let detail = '';
+    let durationSec = 0;
+    if (c.status === 'calling' && idleMs > ringSec * 1000 + WATCHDOG_RING_GRACE_MS) {
+      nextStatus = c.ai_mode ? 'failed' : 'no_answer';
+      detail = `no answer / stale calling > ${ringSec}s (watchdog)`;
+    } else if (c.status === 'active' && idleMs > maxDurSec * 1000 + WATCHDOG_ACTIVE_GRACE_MS) {
+      nextStatus = 'completed';
+      detail = `auto-cut > ${maxDurSec}s (watchdog)`;
+      durationSec = Math.max(1, Math.min(maxDurSec, Math.round((t - (Number(c.created_at) || t)) / 1000)));
+    }
+    if (!nextStatus) continue;
+    db.prepare('UPDATE calls SET status=?, updated_at=?, duration_sec=CASE WHEN ?>0 THEN ? ELSE duration_sec END WHERE id=?')
+      .run(nextStatus, t, durationSec, durationSec, c.id);
+    closeStuckQueueItem(c.id, nextStatus === 'completed' ? 'done' : 'failed', detail);
+    // Ask the phone to hang up if it is still holding the line for this call.
+    const room = c.room_id ? db.prepare('SELECT * FROM rooms WHERE room_id=?').get(c.room_id) : null;
+    if (room && roomOnline(room)) addJob(room.room_id, 'END_CALL', { callId: c.id }, c.id);
+    dispatchWebhook('call.completed', { callId: c.id, number: c.number || '', status: nextStatus, durationSec, detail });
+  }
+}
+setInterval(staleCallSweep, 3000).unref?.();
 
 // ---- Bulk SMS runner: paced dispatch (one SMS at a time) ----
 let lastSmsDispatchAt = 0;
@@ -462,6 +543,46 @@ function aiStatusInfo() {
   const configured = getSetting('ai').models?.[0];
   const model = mode === 'groq' ? GROQ_MODEL : (mode === 'openrouter' ? (configured || AI_MODEL) : '');
   return { mode, model };
+}
+// ---- Speech-to-text (Groq Whisper) for the automatic call conversation loop ----
+function sttLanguageFor(language) {
+  const l = String(language || '').toLowerCase();
+  if (/\bhindi\b/.test(l) && !/english|auto|hinglish/.test(l)) return 'hi';
+  if (/\benglish\b/.test(l) && !/hindi|auto|hinglish/.test(l)) return 'en';
+  return ''; // Auto / Hinglish -> let Whisper detect
+}
+async function sttTranscribe({ audio, mime = 'audio/webm', language = '' }) {
+  if (!GROQ_API_KEY) throw new HttpError(503, 'GROQ_API_KEY set nahi hai — server environment me Groq key daalein');
+  if (!audio || !audio.length) throw new HttpError(400, 'audio required');
+  const ext = /mp4|m4a|aac/.test(mime) ? 'mp4' : /mpeg|mp3/.test(mime) ? 'mp3' : /wav/.test(mime) ? 'wav' : /ogg/.test(mime) ? 'ogg' : 'webm';
+  const fd = new FormData();
+  fd.append('file', new Blob([audio], { type: mime || 'audio/webm' }), `caller.${ext}`);
+  fd.append('model', GROQ_STT_MODEL);
+  const lang = sttLanguageFor(language);
+  if (lang) fd.append('language', lang);
+  fd.append('response_format', 'json');
+  fd.append('temperature', '0');
+  fd.append('prompt', 'Phone call with an Indian caller speaking Hindi, Hinglish or English. Transcribe the caller speech exactly; ignore background noise.');
+  let r;
+  try {
+    r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
+      body: fd,
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (e) {
+    throw new HttpError(502, 'STT provider reachable nahi: ' + String(e?.message || e));
+  }
+  const raw = await r.text().catch(() => '');
+  let payload = {};
+  try { payload = raw ? JSON.parse(raw) : {}; } catch {}
+  if (!r.ok) {
+    const msg = payload?.error?.message || raw.slice(0, 200) || `Groq STT ${r.status}`;
+    throw new HttpError(r.status === 429 ? 429 : 502, `STT failed (${r.status}): ${msg}`);
+  }
+  const text = String(payload?.text || '').trim().slice(0, 4000);
+  return { ok: true, text, model: GROQ_STT_MODEL, language: lang || 'auto' };
 }
 async function aiReply({ transcript, history = [], systemPrompt = '', greeting = '', language = '' }) {
   const mode = aiProviderMode();
@@ -721,6 +842,19 @@ async function handleRequest(req, res) {
     return res.end(audio);
   }
 
+  if (req.method === 'POST' && p === '/api/stt') {
+    const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() || 'audio/webm';
+    if (!/^audio\/|^application\/octet-stream$/.test(mime)) {
+      return json(res, 415, { error: 'audio body chahiye (Content-Type: audio/webm|audio/mp4|audio/mpeg|audio/wav)' });
+    }
+    const language = url.searchParams.get('language') || req.headers['x-stt-language'] || '';
+    const audio = await readRawBody(req, STT_MAX_BYTES);
+    const out = await sttTranscribe({ audio, mime, language: String(language).slice(0, 60) });
+    return json(res, 200, out);
+  }
+  if (req.method === 'GET' && p === '/api/stt/status') {
+    return json(res, 200, { available: !!GROQ_API_KEY, model: GROQ_STT_MODEL, maxBytes: STT_MAX_BYTES });
+  }
   if (req.method === 'GET' && p === '/api/status') {
     const rooms = db.prepare('SELECT * FROM rooms ORDER BY created_at DESC, rowid DESC').all();
     const counts = {

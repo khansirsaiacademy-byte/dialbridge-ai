@@ -79,6 +79,85 @@ test('health + pairing + device flow + bulk queue + ai fallback', async () => {
   assert.ok(st.body.counts.sms >= 1);
 });
 
+test('stt endpoint + stale-call watchdog unblocks queue', async () => {
+  // STT status + content-type guard + missing-key error (no Groq key in test env)
+  const sttStatus = await j('/api/stt/status');
+  assert.equal(sttStatus.status, 200);
+  assert.equal(sttStatus.body.model, 'whisper-large-v3-turbo');
+  assert.equal(sttStatus.body.maxBytes, 8 * 1024 * 1024);
+  const badType = await fetch(base + '/api/stt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(badType.status, 415);
+  if (!sttStatus.body.available) {
+    const noKey = await fetch(base + '/api/stt', { method: 'POST', headers: { 'Content-Type': 'audio/webm' }, body: Buffer.alloc(2048, 1) });
+    assert.equal(noKey.status, 503);
+    assert.match((await noKey.json()).error, /GROQ_API_KEY/);
+  }
+
+  // Drop waiting leftovers from earlier tests so this room's item is next in line.
+  const preQueue = await j('/api/queue');
+  for (const oldItem of preQueue.body.filter((x) => x.status === 'waiting')) {
+    await j('/api/queue/' + oldItem.id, { method: 'DELETE' });
+  }
+
+  // Pair a fresh room, mark device online, start an AI call that never reports back.
+  const pair = await j('/api/pairing', { method: 'POST', body: '{}' });
+  const { roomId, pairingCode } = pair.body;
+  const paired = await j('/api/device/pair', { method: 'POST', body: JSON.stringify({ roomId, pairingCode, deviceName: 'TestPhone3' }) });
+  const token = paired.body.token;
+  const devH = { 'x-room-id': roomId, 'x-device-token': token };
+  await j(`/api/device/jobs?roomId=${roomId}&token=${token}`, { headers: devH });
+
+  const stuck = await j('/api/calls', { method: 'POST', body: JSON.stringify({ roomId, number: '9123456789', simSlot: 2, source: 'ai', aiMode: true, ringTimeoutSec: 5 }) });
+  assert.equal(stuck.status, 200);
+  const stuckId = stuck.body.callId;
+
+  // Queue item must wait behind the live call, then dispatch once the watchdog clears it.
+  const q = await j('/api/queue/bulk', { method: 'POST', body: JSON.stringify({ roomId, numbersText: '9234567890, Waiting', simSlot: 2, delaySec: 0, ringTimeoutSec: 5, mode: 'ai' }) });
+  assert.equal(q.body.added, 1);
+
+  // Backdate the call so the 5s ring timeout + 12s grace is already past.
+  const { DatabaseSync } = await import('node:sqlite');
+  const tdb = new DatabaseSync(join(dir, 'test.db'));
+  const old = Date.now() - 120_000;
+  tdb.prepare('UPDATE calls SET created_at=?, updated_at=? WHERE id=?').run(old, old, stuckId);
+  tdb.close();
+
+  let swept = null;
+  for (let i = 0; i < 16 && !swept; i++) {
+    await sleep(500);
+    const rows = await j(`/api/calls?roomId=${roomId}&limit=50`);
+    const row = rows.body.find((c) => c.id === stuckId);
+    if (row && ['failed', 'no_answer'].includes(row.status)) swept = row;
+  }
+  assert.ok(swept, 'watchdog moved stale calling call to a final status');
+  assert.equal(swept.status, 'failed');
+
+  let dispatched = null;
+  for (let i = 0; i < 16 && !dispatched; i++) {
+    await sleep(500);
+    const rows = await j('/api/queue');
+    const item = rows.body.find((x) => x.room_id === roomId && x.number === '9234567890');
+    if (item && item.status === 'calling' && item.call_id && item.call_id !== stuckId) dispatched = item;
+  }
+  assert.ok(dispatched, 'queue resumed after watchdog cleared the stuck call');
+
+  // Active call that never reports idle is auto-cut after max duration + grace.
+  const activeCall = await j('/api/calls', { method: 'POST', body: JSON.stringify({ roomId, number: '9345678901', maxDurationSec: 15, source: 'ai', aiMode: true }) });
+  const tdb2 = new DatabaseSync(join(dir, 'test.db'));
+  const old2 = Date.now() - 120_000;
+  tdb2.prepare("UPDATE calls SET status='active', created_at=?, updated_at=? WHERE id=?").run(old2, old2, activeCall.body.callId);
+  tdb2.close();
+  let cut = null;
+  for (let i = 0; i < 16 && !cut; i++) {
+    await sleep(500);
+    const rows = await j(`/api/calls?roomId=${roomId}&limit=50`);
+    const row = rows.body.find((c) => c.id === activeCall.body.callId);
+    if (row && row.status === 'completed') cut = row;
+  }
+  assert.ok(cut, 'watchdog auto-cut stale active call');
+  assert.ok(cut.duration_sec > 0 && cut.duration_sec <= 15);
+});
+
 test('settings, queue state, keypad, ivr, api v1, audio, device events', async () => {
   const pair = await j('/api/pairing', { method: 'POST', body: '{}' });
   const { roomId, pairingCode } = pair.body;

@@ -1,5 +1,6 @@
 package cloud.khansirai.dialbridge;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -44,6 +45,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -82,32 +84,128 @@ public class AgentService extends Service {
         }
     };
 
-    private final PhoneStateListener phoneListener = new PhoneStateListener() {
-        @Override
-        public void onCallStateChanged(int state, String phoneNumber) {
-            Context ctx = AgentService.this;
-            if (state == TelephonyManager.CALL_STATE_RINGING) {
-                try {
-                    JSONObject ev = new JSONObject();
-                    ev.put("type", "CALL_STATE");
-                    ev.put("state", "ringing");
-                    ev.put("number", phoneNumber == null ? "" : phoneNumber);
-                    reportEvent(ctx, ev);
-                } catch (Exception ignored) {}
-                log(ctx, "Incoming call: " + phoneNumber);
-            } else if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
-                wasOffhook = true;
-                if (callStartMs == 0) callStartMs = System.currentTimeMillis();
-                log(ctx, "Call chal rahi hai (offhook)");
-                if (currentCallId > 0) reportResult(ctx, currentJobId, true, "active", currentCallId, 0, "active");
-            } else if (state == TelephonyManager.CALL_STATE_IDLE && wasOffhook) {
-                long dur = callStartMs > 0 ? (System.currentTimeMillis() - callStartMs) / 1000 : 0;
-                log(ctx, "Call khatam, duration=" + dur + "s");
-                if (currentCallId > 0) reportResult(ctx, currentJobId, true, "completed", currentCallId, dur, "completed");
-                wasOffhook = false; callStartMs = 0; currentCallId = 0; currentJobId = 0;
-            }
+    /** One PhoneStateListener registration bound to its own TelephonyManager, so SIM 2 calls report too. */
+    private static final class SubListener {
+        final TelephonyManager tm;
+        final PhoneStateListener listener;
+        SubListener(TelephonyManager tm, PhoneStateListener listener) { this.tm = tm; this.listener = listener; }
+    }
+
+    private final List<SubListener> phoneListeners = new ArrayList<>();
+    private volatile int appliedCallState = -1;
+
+    private PhoneStateListener buildPhoneListener() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return new PhoneStateListener(getMainExecutor()) {
+                @Override public void onCallStateChanged(int state, String phoneNumber) {
+                    refreshObservedCallState();
+                }
+            };
         }
-    };
+        return new PhoneStateListener() {
+            @Override public void onCallStateChanged(int state, String phoneNumber) {
+                refreshObservedCallState();
+            }
+        };
+    }
+
+    private void registerPhoneListeners() {
+        unregisterPhoneListeners();
+        TelephonyManager tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+        if (tm == null) return;
+        try {
+            List<Integer> subIds = new ArrayList<>();
+            try {
+                SubscriptionManager sm = (SubscriptionManager) getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE);
+                List<SubscriptionInfo> subs = sm == null ? null : sm.getActiveSubscriptionInfoList();
+                if (subs != null) for (SubscriptionInfo si : subs) subIds.add(si.getSubscriptionId());
+            } catch (Exception e) { log(this, "Subscription list fail: " + e.getMessage()); }
+            // Default TelephonyManager listener (SIM 1 / active default data sub)
+            try {
+                PhoneStateListener def = buildPhoneListener();
+                tm.listen(def, PhoneStateListener.LISTEN_CALL_STATE);
+                phoneListeners.add(new SubListener(tm, def));
+            } catch (Exception e) { log(this, "Default phone listener fail: " + e.getMessage()); }
+            // One listener per active subscription so SIM 2 calls are observed as well.
+            for (int subId : subIds) {
+                try {
+                    TelephonyManager subTm = tm.createForSubscriptionId(subId);
+                    if (subTm == null) continue;
+                    PhoneStateListener l = buildPhoneListener();
+                    subTm.listen(l, PhoneStateListener.LISTEN_CALL_STATE);
+                    phoneListeners.add(new SubListener(subTm, l));
+                } catch (Exception e) { log(this, "SIM sub " + subId + " listener fail: " + e.getMessage()); }
+            }
+            log(this, "Phone state listeners registered: " + phoneListeners.size() + " (SIMs=" + subIds.size() + ")");
+        } catch (Exception e) {
+            log(this, "Phone listener register nahi hua: " + e.getMessage());
+        }
+    }
+
+    private void unregisterPhoneListeners() {
+        for (SubListener sl : phoneListeners) {
+            try { sl.tm.listen(sl.listener, PhoneStateListener.LISTEN_NONE); } catch (Exception ignored) {}
+        }
+        phoneListeners.clear();
+    }
+
+    /** Combined call state across the default TelephonyManager and every active subscription. */
+    private int combinedCallState() {
+        TelephonyManager tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+        if (tm == null) return -1;
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return -1;
+        int state = TelephonyManager.CALL_STATE_IDLE;
+        boolean any = false;
+        try { state = Math.max(state, tm.getCallState()); any = true; } catch (Exception ignored) {}
+        try {
+            SubscriptionManager sm = (SubscriptionManager) getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE);
+            List<SubscriptionInfo> subs = sm == null ? null : sm.getActiveSubscriptionInfoList();
+            if (subs != null) {
+                for (SubscriptionInfo si : subs) {
+                    try {
+                        TelephonyManager subTm = tm.createForSubscriptionId(si.getSubscriptionId());
+                        if (subTm != null) { state = Math.max(state, subTm.getCallState()); any = true; }
+                    } catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception ignored) {}
+        return any ? state : -1;
+    }
+
+    /** Called from listeners and every poll tick; dedupes transitions in one place. */
+    private synchronized void refreshObservedCallState() {
+        int state = combinedCallState();
+        if (state < 0) return;
+        if (state == appliedCallState) return;
+        appliedCallState = state;
+        handleObservedState(state);
+    }
+
+    private void handleObservedState(int state) {
+        if (state == TelephonyManager.CALL_STATE_RINGING) {
+            try {
+                JSONObject ev = new JSONObject();
+                ev.put("type", "CALL_STATE");
+                ev.put("state", "ringing");
+                ev.put("number", "");
+                reportEvent(this, ev);
+            } catch (Exception ignored) {}
+            log(this, "Incoming call ringing");
+        } else if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
+            wasOffhook = true;
+            if (callStartMs == 0) callStartMs = System.currentTimeMillis();
+            log(this, "Call chal rahi hai (offhook)");
+            if (currentCallId > 0) reportResult(this, currentJobId, true, "active", currentCallId, 0, "active");
+        } else if (state == TelephonyManager.CALL_STATE_IDLE && wasOffhook) {
+            long dur = callStartMs > 0 ? (System.currentTimeMillis() - callStartMs) / 1000 : 0;
+            log(this, "Call khatam, duration=" + dur + "s");
+            if (currentCallId > 0) reportResult(this, currentJobId, true, "completed", currentCallId, dur, "completed");
+            wasOffhook = false; callStartMs = 0; currentCallId = 0; currentJobId = 0;
+            prefs(this).edit().putInt("currentCallId", 0).putInt("currentJobId", 0).putLong("callStartMs", 0).apply();
+        } else if (state == TelephonyManager.CALL_STATE_IDLE) {
+            wasOffhook = false;
+        }
+    }
 
     public static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -154,10 +252,8 @@ public class AgentService extends Service {
                 registerReceiver(sentReceiver, new IntentFilter(ACTION_SMS_SENT));
             }
         } catch (Exception ignored) {}
-        try {
-            TelephonyManager tm = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
-            if (tm != null) tm.listen(phoneListener, PhoneStateListener.LISTEN_CALL_STATE);
-        } catch (Exception e) { log(this, "Phone listener register nahi hua: " + e.getMessage()); }
+        registerPhoneListeners();
+        refreshObservedCallState();
 
         if (thread == null) {
             thread = new HandlerThread("dialbridge-poll");
@@ -176,7 +272,9 @@ public class AgentService extends Service {
         @Override
         public void run() {
             try {
+                refreshObservedCallState();
                 pollOnce();
+                refreshObservedCallState();
                 long now = System.currentTimeMillis();
                 if (now - lastStatusAt >= STATUS_EVERY_MS) {
                     lastStatusAt = now;
@@ -221,7 +319,8 @@ public class AgentService extends Service {
                 }
                 currentCallId = callId; currentJobId = jobId; callStartMs = System.currentTimeMillis(); wasOffhook = false;
                 prefs(this).edit().putInt("currentCallId", callId).putInt("currentJobId", jobId)
-                        .putLong("callStartMs", callStartMs).apply();
+                        .putLong("callStartMs", callStartMs)
+                        .putBoolean("currentAiMode", payload.optBoolean("aiMode", false)).apply();
                 String dialResult = placeCallViaTelecom(number, payload.optInt("simSlot", 1));
                 log(this, "CALL " + number + ": " + dialResult);
                 if (dialResult.startsWith("OK")) {
@@ -524,6 +623,7 @@ public class AgentService extends Service {
     public void onDestroy() {
         prefs(this).edit().putBoolean("running", false).apply();
         if (handler != null) handler.removeCallbacks(pollLoop);
+        unregisterPhoneListeners();
         try { unregisterReceiver(sentReceiver); } catch (Exception ignored) {}
         super.onDestroy();
     }

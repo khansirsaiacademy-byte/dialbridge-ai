@@ -231,6 +231,16 @@ public class DialerService extends InCallService {
                 }
                 AgentService.log(this, "Call ACTIVE ho gayi");
                 if (callId > 0) AgentService.reportResult(this, jobId, true, "active", callId, 0, "active");
+                // AI calls: route to loudspeaker so the dashboard mic can hear the caller and TTS reaches the phone mic.
+                if (p.getBoolean("currentAiMode", false)) {
+                    try {
+                        CallAudioState cas = getCallAudioState();
+                        if (cas != null && cas.getRoute() != CallAudioState.ROUTE_SPEAKER) {
+                            setAudioRoute(CallAudioState.ROUTE_SPEAKER);
+                            AgentService.log(this, "AI call: speaker route on");
+                        }
+                    } catch (Exception e) { AgentService.log(this, "Speaker route error: " + e.getMessage()); }
+                }
                 reportCallState("active", 0);
                 openInCallUi();
             } else if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) {

@@ -14,7 +14,7 @@ Khan Sir's AI Academy branding wala open-source **bulk SIM calling dashboard + A
 |--------|------|
 | **Web Dashboard** (Node.js + SQLite) | Dialer, Call Queue, Inbound IVR, AI Voice Agent, SMS, Call Log, API & Webhooks, Android APK, Architecture, Connection Guide, Licenses, Admin |
 | **Android Agent APK** | Phone ki SIM se call/SMS, pairing, foreground service, default phone app, in-call keypad (DTMF), battery/network/SIM status |
-| **AI Voice Agent** | Groq free API primary (openai/gpt-oss-120b) + OpenRouter fallback, **free Edge Neural TTS** (Hindi/Hinglish + Indian English natural voices, no API key), fish/browser TTS fallback, latency presets, live transcript, recorded AI calls |
+| **AI Voice Agent** | Groq free API primary (openai/gpt-oss-120b) + OpenRouter fallback, **automatic conversation loop** (browser VAD mic → Groq Whisper STT `/api/stt` → AI reply → **free Edge Neural TTS**; bina button dabaye turn-after-turn), latency presets, live transcript, recorded AI calls |
 | **Queue & IVR** | Audio upload + auto-cut, keypad responses, DTMF → response/SMS/webhook, Start/Pause/Stop controls |
 | **SMS** | Single SMS, bulk SMS (max 700/batch, paced), template `{name}`, progress + Stop |
 | **Third-party API** | Bearer API keys, REST v1 (`/api/v1/*`), incoming SMS/call/IVR webhooks |
@@ -37,10 +37,10 @@ Browser Dashboard ──HTTP──► Server (Node, this repo) ──polling job
 2. Phone mein **Khan Sir's AI Academy** APK install karo, Server URL + Room ID + code daal ke **Connect** dabao → "Bridge Successful — Connected".
 3. Dashboard se number daal ke **Call via SIM** dabao → phone ki SIM se call jayegi.
 4. Bulk Call Queue mein numbers paste/import karo (CSV/TXT), audio upload karo, auto-cut set karo, Start dabao.
-5. AI Voice Agent tab mein Call with AI dabao, greeting/persona/voice/models set karo; caller text ya mic se aaye to AI jawab + TTS degi.
+5. AI Voice Agent tab mein number daal kar **Call with AI** dabao — greeting ke baad browser mic caller ki awaaz sunta hai (VAD), server `/api/stt` Groq Whisper se text banata hai, AI reply karta hai aur Edge TTS bolta hai; loop khud chalta rehta hai. Bulk AI queue ke liye **Auto AI conversation loop on bulk AI calls** checkbox on kar sakte hain.
 6. Inbound IVR: caller keypad dabaye (Android in-call screen se) → DTMF server ko → IVR response SMS/webhook.
 
-> **Eemanadar limitation:** Android normal app ko in-call SIM voice audio nahi deta. Isliye AI conversation loop waisa hi hai jaise viral videos mein: phone ke speaker par call rakho, browser mic caller ki awaaz sunega, AI/TTS jawab phone ke paas sunaega. Full digital audio ke liye sip/cloud telephony use karo.
+> **Eemanadar limitation:** Android normal app ko in-call SIM voice audio nahi deta. Isliye AI conversation loop waisa hi hai jaise viral videos mein: phone ke speaker par call rakho (ya 3.5mm TRRS cable se laptop audio in/out route karo), browser mic caller ki awaaz sunega, AI/TTS jawab phone ke mic/speaker tak pahunchega. Full digital audio ke liye sip/cloud telephony use karo. APK **1.2.0** AI calls par speaker route khud on karta hai aur SIM 2 call state bhi report karta hai.
 
 > **Free natural TTS:** AI ka jawab server par Microsoft Edge Neural TTS se MP3 banta hai (`/api/tts`) — `hi-IN-SwaraNeural` (Hindi female), `hi-IN-MadhurNeural` (Hindi male), `en-IN-NeerjaNeural` / `en-IN-PrabhatNeural` (Indian English), aur US English voices. Koi API key, quota ya payment nahi. Voice dropdown se male/female select hota hai; Edge fail ho to browser TTS fallback chalta hai.
 >
@@ -66,6 +66,7 @@ Browser kholo, **Admin token** bharo (server env mein `ADMIN_TOKEN` set hona cha
    - `ADMIN_TOKEN` — lamba random secret (dashboard login)
    - `GROQ_API_KEY` — free Groq API key; primary AI reply provider (recommended)
    - `GROQ_MODEL` — optional, default `openai/gpt-oss-120b` (falls back to `qwen/qwen3.8-27b`)
+   - `GROQ_STT_MODEL` — optional, default `whisper-large-v3-turbo` (caller audio ke liye `/api/stt`)
    - `OPENROUTER_API_KEY` — optional fallback when Groq fails
    - `AI_MODEL` — optional OpenRouter fallback model, default `openai/gpt-4o-mini`
    - `PUBLIC_URL` — `https://calling.khansirai.cloud`
@@ -84,12 +85,13 @@ cd android-agent
 # Server ke public/downloads/ folder mein copy karke naam khansai-bridge.apk rakhein
 ```
 
-APK version **1.1.1** — Khan Sir's AI Academy logo + branding (launcher icon, adaptive icon, splash screen, in-app header, in-call header, notification):
+APK version **1.2.0** — Khan Sir's AI Academy logo + branding (launcher icon, adaptive icon, splash screen, in-app header, in-call header, notification):
 - Pairing UI: Server URL + Room ID + Code → Connect → "Bridge Successful — Connected", phone status (battery/network/SIM/headset)
 - Foreground polling service, auto restart on boot
 - Dual-SIM SMS (`SmsManager` per subscription) + SIM slot call via `TelecomManager`
 - Default Phone App (`InCallService`) + in-call screen: caller number, timer, keypad (DTMF → server), mute, speaker, hold, end call
-- Device status reporting (battery, network, SIM count, headset, dialer role)
+- Per-subscription `PhoneStateListener` (SIM 1 + SIM 2) with combined call-state polling fallback, so `calling → active → completed` reliably reaches the server; AI calls auto-route to speaker
+- Device status reporting (battery, network, SIM count, headset, dialer role) — `ACCESS_NETWORK_STATE` permission included
 - Incoming call + SMS received events → server webhook
 
 ---

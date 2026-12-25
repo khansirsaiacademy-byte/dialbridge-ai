@@ -304,6 +304,7 @@
                 <button id="aiEndBtn" class="danger big-btn">End AI Call</button>
               </div>
               <p id="aiCallStatus" class="call-status">Idle — number daal kar Call with AI dabayein.</p>
+              <p id="aiLoopHint" class="hint">Auto conversation loop: Call with AI dabate hi browser mic caller ki awaaz sunega, server STT text banayega, Groq AI reply karega aur Edge TTS bol ke phone ko sunayega — turn ke baad turn, bina button dabaye.</p>
             </div>
 
             <div class="card">
@@ -414,7 +415,7 @@
                 <input id="manualReply" placeholder="Manual reply (operator khud bole)">
                 <button id="sayBtn">🔊 Bolke bhejo (TTS)</button>
               </div>
-              <p class="hint">Mic browser ka SpeechRecognition phone ke speaker ki awaaz sunega (Chrome). TTS browser se phone ko USB/3.5mm audio ya speaker par sunai deta hai.</p>
+              <p class="hint">Mic browser ka auto VAD + Groq Whisper STT phone ke speaker ki awaaz sunega (Chrome). TTS browser se phone ko USB/3.5mm audio ya speaker par sunai deta hai. Phone ko speaker par rakhein (ya 3.5mm TRRS cable se laptop line-in/out route karein) taaki caller ki awaaz mic tak aur AI ki awaaz phone tak pahunche.</p>
             </div>
 
             <div class="card">
@@ -438,6 +439,7 @@
               <button id="aiBulkOpenQueue" class="small">Open Call Queue controls →</button>
             </div>
             <p class="hint">Numbers Call Queue mein AI mode ke saath add honge; queue wahi Start / Pause / Stop controls use karta hai.</p>
+            <label class="row compact" style="margin-top:8px"><input type="checkbox" id="aiAutoLoop"> Auto AI conversation loop on bulk AI calls (browser mic + speaker, is tab ko khula rakhein)</label>
           </div>
           <div class="card">
             <h3>Bulk AI Queue Summary</h3>

@@ -760,14 +760,18 @@ function renderAiBulkSummary() {
 let ttsAudio = null;
 let ttsUrl = '';
 let ttsSeq = 0;
+let ttsFinish = null;
 function stopSpeaking() {
   ttsSeq++;
+  const finish = ttsFinish;
+  ttsFinish = null;
   if (ttsAudio) { try { ttsAudio.pause(); } catch {} ttsAudio = null; }
   if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} ttsUrl = ''; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch {} }
+  if (finish) { try { finish(); } catch {} }
 }
 function speakBrowser(clean, langHint = '') {
-  if (!('speechSynthesis' in window)) return toast('Is browser mein TTS nahi hai');
+  if (!('speechSynthesis' in window)) { toast('Is browser mein TTS nahi hai'); return Promise.resolve(); }
   speechSynthesis.cancel();
   const english = /english/i.test(langHint || '');
   const u = new SpeechSynthesisUtterance(clean);
@@ -777,7 +781,19 @@ function speakBrowser(clean, langHint = '') {
   const preferred = voices.find((v) => v.lang.startsWith(english ? 'en' : 'hi') && (/female|hannah|aria|nisha/i.test(v.name) === !/male|rohan|kabir/i.test(voiceName)));
   if (preferred) u.voice = preferred;
   u.rate = /relaxed/i.test(latencyPreset) ? 0.92 : /fast/i.test(latencyPreset) ? 1.08 : 1.0;
-  speechSynthesis.speak(u);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (ttsFinish === finish) ttsFinish = null;
+      resolve();
+    };
+    ttsFinish = finish;
+    u.onend = finish;
+    u.onerror = finish;
+    speechSynthesis.speak(u);
+  });
 }
 function edgeVoiceForCall(langHint = '') {
   const picked = $('#aiVoice')?.value || 'Hannah Female';
@@ -815,15 +831,25 @@ async function speak(text, langHint = '') {
     ttsUrl = URL.createObjectURL(blob);
     const audio = new Audio(ttsUrl);
     ttsAudio = audio;
-    audio.onended = () => {
-      if (ttsAudio === audio) {
-        ttsAudio = null;
-        if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} ttsUrl = ''; }
-      }
-    };
-    await audio.play();
+    await new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (ttsFinish === finish) ttsFinish = null;
+        if (ttsAudio === audio) {
+          ttsAudio = null;
+          if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch {} ttsUrl = ''; }
+        }
+        resolve();
+      };
+      ttsFinish = finish;
+      audio.onended = finish;
+      audio.onerror = finish;
+      audio.play().catch(finish);
+    });
   } catch (e) {
-    if (seq === ttsSeq) speakBrowser(clean, langHint);
+    if (seq === ttsSeq) await speakBrowser(clean, langHint);
   }
 }
 function renderTranscript(items) {
@@ -856,6 +882,403 @@ async function syncCallTranscript(callId) {
       renderTranscript(mapped);
     }
   } catch {}
+}
+
+// ---------- Automatic AI conversation loop (caller audio -> STT -> AI -> TTS) ----------
+const AI_LOOP_DEFAULTS = {
+  answerWaitMs: 8000,
+  pollMs: 1200,
+  flushMs: 520,
+  startRms: 0.03,
+  silenceRms: 0.017,
+  noiseAlpha: 0.05,
+  minSegmentMs: 450,
+  maxSegmentMs: 12000,
+  tickMs: 70,
+  maxUploadBytes: 8 * 1024 * 1024,
+};
+const AI_SILENCE_BY_PRESET = { fast: 800, balanced: 1050, relaxed: 1350 };
+const AI_FINAL_STATUSES = new Set(['completed', 'failed', 'ended', 'cancelled', 'missed', 'rejected', 'busy', 'no_answer', 'disconnected']);
+let aiLoop = null;
+const aiAutoTried = new Set();
+const aiDelay = (ms) => new Promise((r) => setTimeout(r, ms));
+const aiLoopLang = () => $('#aiCallLanguage')?.value || settings?.ai?.language || 'Auto / Hinglish';
+const isAiCallFinal = (status) => AI_FINAL_STATUSES.has(String(status || ''));
+function resetMicMeter() { const el = $('#aiMicLevel'); if (el) el.style.width = '0%'; }
+
+function syncAiPhaseLine(loop) {
+  const hint = $('#aiLoopHint');
+  if (!hint || !loop || aiLoop !== loop) return;
+  const phase = loop.phase || 'connecting';
+  const msg = {
+    connecting: 'Mic connect kar raha hai…',
+    waiting: 'Call ka jawab aa raha hai… jaise hi phone utha, AI greeting bolegi.',
+    greeting: 'AI greeting bol rahi hai…',
+    listening: '🎧 Sun raha hoon — caller bolna shuru kare…',
+    transcribing: '📝 Caller ki baat text me badal rahi hai…',
+    thinking: '🧠 AI jawab soch raha hai…',
+    speaking: '🔊 AI bol raha hai… (mic pause, echo se bachne ke liye)',
+    error: 'Loop error — mic permission aur server STT check karein.',
+  }[phase] || phase;
+  hint.textContent = msg;
+}
+function setAiPhase(loop, phase) {
+  if (!loop || aiLoop !== loop) return;
+  loop.phase = phase;
+  const labels = {
+    connecting: 'mic connect…', waiting: 'call ka jawab…', greeting: 'greeting…',
+    listening: 'sun raha hoon…', transcribing: 'samajh raha hoon…', thinking: 'soch raha hai…',
+    speaking: 'bol raha hai…', error: 'error',
+  };
+  const el = $('#aiLiveBadge');
+  if (el) {
+    el.textContent = labels[phase] || phase;
+    el.classList.toggle('online', phase === 'listening' || phase === 'speaking');
+  }
+  syncAiPhaseLine(loop);
+}
+function pickRecorderMime() {
+  if (!window.MediaRecorder || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  const list = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+  return list.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || '';
+}
+async function openLoopAudio() {
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  const deviceId = settings?.ai?.micDeviceId || '';
+  if (deviceId) {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: deviceId } } }); }
+    catch { /* configured device unplugged — fall back to default mic */ }
+  }
+  return navigator.mediaDevices.getUserMedia({ audio });
+}
+async function waitForCallAnswered(loop) {
+  const started = Date.now();
+  let lastState = '';
+  while (aiLoop === loop && loop.active && Date.now() - started < AI_LOOP_DEFAULTS.answerWaitMs) {
+    try {
+      const calls = await api('/api/calls?limit=300');
+      const c = calls.find((x) => x.id === loop.callId);
+      if (c) {
+        lastState = c.status;
+        if (isAiCallFinal(c.status)) return 'ended';
+        if (c.status === 'active') return 'active';
+      }
+    } catch {}
+    await aiDelay(AI_LOOP_DEFAULTS.pollMs);
+  }
+  if (aiLoop !== loop || !loop.active) return 'ended';
+  return lastState === 'calling' ? 'unconfirmed' : 'unknown';
+}
+function aiTextLooksLikeNoise(text) {
+  const t = String(text || '').trim();
+  if (t.replace(/[\s.,!?।…"'()-]/g, '').length < 2) return true;
+  const norm = t.toLowerCase().replace(/[\s.,!?।…"']/g, ' ').replace(/\s+/g, ' ').trim();
+  const noise = new Set([
+    'thank you', 'thanks', 'thank you for watching', 'thanks for watching', 'thank you so much',
+    'thanks a lot', 'bye', 'bye bye', 'you', 'music', 'subscribe', 'please subscribe',
+    'like and subscribe', 'transcribed by', 'subtitles by', 'amara', 'thank you very much',
+  ]);
+  if (noise.has(norm)) return true;
+  if (/^(thank you|thanks)( very much)?[.!]*$/.test(norm)) return true;
+  if (/^(धन्यवाद|शुक्रिया|धन्यवाद।|शुक्रिया।)$/.test(t)) return true;
+  return false;
+}
+function startCallerSegment(loop) {
+  if (!loop.stream || typeof MediaRecorder === 'undefined') return;
+  try {
+    const mime = pickRecorderMime();
+    const rec = mime
+      ? new MediaRecorder(loop.stream, { mimeType: mime, audioBitsPerSecond: 32000 })
+      : new MediaRecorder(loop.stream, { audioBitsPerSecond: 32000 });
+    loop.recorder = rec;
+    loop.chunks = [];
+    loop.segStart = performance.now();
+    loop.silenceSince = 0;
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) loop.chunks.push(ev.data); };
+    rec.onerror = () => { if (loop.recorder === rec) loop.recorder = null; };
+    rec.onstop = () => {
+      const chunks = loop.chunks;
+      loop.chunks = [];
+      if (loop.recorder === rec) loop.recorder = null;
+      if (aiLoop !== loop || !loop.active) return;
+      const type = String(rec.mimeType || mime || 'audio/webm').split(';')[0];
+      const blob = new Blob(chunks, { type });
+      const durMs = performance.now() - loop.segStart;
+      if (blob.size < 700 || durMs < 300) return;
+      handleCallerAudio(loop, blob, durMs);
+    };
+    rec.start();
+  } catch (e) {
+    loop.recorder = null;
+    if (!loop.recErrorShown) { loop.recErrorShown = true; toast('Recorder error: ' + (e?.message || e), 5000); }
+  }
+}
+function stopCallerSegment(loop) {
+  const rec = loop.recorder;
+  if (rec && rec.state !== 'inactive') { try { rec.stop(); } catch { loop.recorder = null; } }
+}
+function startAiVad(loop) {
+  const analyser = loop.analyser;
+  const samples = loop.samples;
+  let speechFrames = 0;
+  loop.vadTimer = setInterval(() => {
+    if (aiLoop !== loop || !loop.active || !analyser) return;
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+    const rms = Math.sqrt(sum / samples.length);
+    const meter = $('#aiMicLevel');
+    if (loop.paused || loop.processing) {
+      speechFrames = 0;
+      loop.silenceSince = 0;
+      if (meter) meter.style.width = '0%';
+      return;
+    }
+    if (meter) meter.style.width = Math.min(100, Math.round(rms * 420)) + '%';
+    const startThreshold = Math.max(AI_LOOP_DEFAULTS.startRms, loop.noiseFloor * 3);
+    const silenceThreshold = Math.max(AI_LOOP_DEFAULTS.silenceRms, loop.noiseFloor * 1.6);
+    if (!loop.recorder) {
+      if (rms > startThreshold) {
+        speechFrames++;
+        if (speechFrames >= 3) { speechFrames = 0; startCallerSegment(loop); }
+      } else {
+        speechFrames = 0;
+        loop.noiseFloor = loop.noiseFloor * (1 - AI_LOOP_DEFAULTS.noiseAlpha) + rms * AI_LOOP_DEFAULTS.noiseAlpha;
+      }
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs - loop.segStart >= AI_LOOP_DEFAULTS.maxSegmentMs) { stopCallerSegment(loop); return; }
+    if (rms < silenceThreshold) {
+      if (!loop.silenceSince) loop.silenceSince = nowMs;
+      else if (nowMs - loop.silenceSince >= loop.silenceMs && nowMs - loop.segStart >= AI_LOOP_DEFAULTS.minSegmentMs) stopCallerSegment(loop);
+    } else {
+      loop.silenceSince = 0;
+    }
+  }, AI_LOOP_DEFAULTS.tickMs);
+  loop.vadTimer.unref?.();
+}
+async function runAiTurn(loop, text) {
+  const lang = aiLoopLang();
+  pushHistory('caller', text, true);
+  // history already contains the current caller line; send everything before it so
+  // the server's transcript parameter is not appended twice.
+  const priorHistory = history.slice(0, -1);
+  setAiPhase(loop, 'thinking');
+  let j;
+  try {
+    j = await api('/api/ai/reply', { method: 'POST', body: JSON.stringify({
+      transcript: text, history: priorHistory, systemPrompt: $('#aiPrompt')?.value || '', greeting: $('#aiGreeting')?.value || '',
+      language: lang, roomId: currentRoom, callId: loop.callId,
+    }) });
+  } catch (e) {
+    toast('AI reply error: ' + e.message, 5000);
+    return;
+  }
+  if (aiLoop !== loop || !loop.active) return;
+  if (!j.reply) {
+    if (j.mode === 'manual') toast("Server pe GROQ_API_KEY set nahi hai — manual reply box use karein.", 5000);
+    else toast('AI error: ' + (j.detail || j.mode || 'empty reply'), 5000);
+    return;
+  }
+  pushHistory('ai', j.reply, false);
+  loop.paused = true;
+  setAiPhase(loop, 'speaking');
+  await speak(j.reply, lang);
+  if (aiLoop !== loop || !loop.active) return;
+  await aiDelay(AI_LOOP_DEFAULTS.flushMs);
+}
+async function handleCallerAudio(loop, blob, durMs) {
+  if (aiLoop !== loop || !loop.active) return;
+  if (blob.size > AI_LOOP_DEFAULTS.maxUploadBytes) return;
+  loop.processing = true;
+  setAiPhase(loop, 'transcribing');
+  const lang = aiLoopLang();
+  try {
+    const r = await fetch('/api/stt?language=' + encodeURIComponent(lang), {
+      method: 'POST',
+      headers: { 'Content-Type': blob.type || 'audio/webm', 'x-admin-token': tok() },
+      body: blob,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (aiLoop !== loop || !loop.active) return;
+    if (!r.ok) throw new Error(j.error || ('STT HTTP ' + r.status));
+    const text = String(j.text || '').trim();
+    if (!text || aiTextLooksLikeNoise(text)) return;
+    await runAiTurn(loop, text);
+  } catch (e) {
+    if (aiLoop === loop) toast('STT error: ' + (e?.message || e), 5000);
+  } finally {
+    if (aiLoop === loop && loop.active) {
+      loop.processing = false;
+      loop.paused = false;
+      loop.noiseFloor = 0.012;
+      loop.silenceSince = 0;
+      if (loop.recorder) stopCallerSegment(loop);
+      setAiPhase(loop, 'listening');
+    }
+  }
+}
+function startRecognitionFallback(loop) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('Is browser me SpeechRecognition fallback nahi hai.', 5000); stopAiConversationLoop('no stt support'); return; }
+  let rec;
+  try { rec = new SR(); } catch { stopAiConversationLoop('recognition init fail'); return; }
+  loop.fallbackRec = rec;
+  rec.lang = /english/i.test(aiLoopLang()) ? 'en-IN' : 'hi-IN';
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.onresult = (e) => {
+    if (aiLoop !== loop || !loop.active || loop.paused || loop.processing) return;
+    const last = e.results[e.results.length - 1];
+    const text = String(last?.[0]?.transcript || '').trim();
+    if (!text || aiTextLooksLikeNoise(text)) return;
+    loop.processing = true;
+    runAiTurn(loop, text).catch(() => {}).finally(() => {
+      if (aiLoop === loop && loop.active) { loop.processing = false; loop.paused = false; setAiPhase(loop, 'listening'); }
+    });
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      toast('SpeechRecognition mic permission nahi mili.', 5000);
+      stopAiConversationLoop('mic denied');
+    }
+  };
+  rec.onend = () => { if (aiLoop === loop && loop.active) { try { rec.start(); } catch {} } };
+  rec.onstart = () => setAiPhase(loop, 'listening');
+  try { rec.start(); } catch { stopAiConversationLoop('recognition start fail'); }
+}
+async function startAiConversationLoop(callId) {
+  if (!callId) return;
+  if (aiLoop) stopAiConversationLoop('restart');
+  const loop = {
+    callId, active: true, phase: 'connecting', paused: true, processing: false, greeted: false,
+    stream: null, ctx: null, source: null, analyser: null, samples: null,
+    recorder: null, chunks: [], segStart: 0, silenceSince: 0,
+    silenceMs: AI_SILENCE_BY_PRESET[latencyPreset] || 1050,
+    noiseFloor: 0.012, vadTimer: null, fallbackRec: null,
+  };
+  aiLoop = loop;
+  setAiPhase(loop, 'connecting');
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia support nahi hai');
+    loop.stream = await openLoopAudio();
+    if (aiLoop !== loop || !loop.active) { loop.stream.getTracks().forEach((t) => t.stop()); return; }
+    if (typeof MediaRecorder === 'undefined') throw new Error('MediaRecorder support nahi hai');
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error('AudioContext support nahi hai');
+    loop.ctx = new AC();
+    loop.source = loop.ctx.createMediaStreamSource(loop.stream);
+    loop.analyser = loop.ctx.createAnalyser();
+    loop.analyser.fftSize = 1024;
+    loop.analyser.smoothingTimeConstant = 0.2;
+    loop.source.connect(loop.analyser);
+    loop.samples = new Float32Array(loop.analyser.fftSize);
+    try { await loop.ctx.resume(); } catch {}
+    if (aiLoop !== loop || !loop.active) return;
+    setAiPhase(loop, 'waiting');
+    const answer = await waitForCallAnswered(loop);
+    if (aiLoop !== loop || !loop.active) return;
+    if (answer === 'ended') {
+      toast('AI call khatam ho gayi — conversation loop band.', 4000);
+      stopAiConversationLoop('ended');
+      return;
+    }
+    const greeting = String($('#aiGreeting')?.value || '').trim();
+    if (greeting && !loop.greeted) {
+      loop.greeted = true;
+      loop.paused = true;
+      pushHistory('ai', greeting, true);
+      setAiPhase(loop, 'greeting');
+      await speak(greeting, aiLoopLang());
+      if (aiLoop !== loop || !loop.active) return;
+      await aiDelay(AI_LOOP_DEFAULTS.flushMs);
+    }
+    loop.noiseFloor = 0.012;
+    loop.paused = false;
+    loop.processing = false;
+    setAiPhase(loop, 'listening');
+    startAiVad(loop);
+    toast('AI auto conversation shuru — ab caller ki baat sunkar khud reply karega.', 4000);
+  } catch (e) {
+    if (aiLoop !== loop) return;
+    const msg = String(e?.message || e);
+    if (e?.name === 'NotAllowedError' || /permission|denied|NotAllowed/i.test(msg)) {
+      toast('Mic permission chahiye auto AI conversation ke liye. Browser address bar se Allow karein, phir Call with AI dobara dabayein.', 7000);
+      stopAiConversationLoop('mic denied');
+      return;
+    }
+    if (/MediaRecorder|AudioContext|getUserMedia support/i.test(msg) && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+      startRecognitionFallback(loop);
+      return;
+    }
+    toast('AI loop error: ' + msg, 6000);
+    stopAiConversationLoop('error');
+  }
+}
+function stopAiConversationLoop(reason = '') {
+  const loop = aiLoop;
+  aiLoop = null;
+  if (!loop) { resetMicMeter(); return; }
+  loop.active = false;
+  loop.paused = true;
+  try { clearInterval(loop.vadTimer); } catch {}
+  if (loop.recorder) {
+    try { loop.recorder.onstop = null; loop.recorder.stop(); } catch {}
+    loop.recorder = null;
+  }
+  if (loop.fallbackRec) {
+    try { loop.fallbackRec.onend = null; loop.fallbackRec.stop(); } catch {}
+    loop.fallbackRec = null;
+  }
+  if (loop.source) { try { loop.source.disconnect(); } catch {} }
+  if (loop.ctx) { try { loop.ctx.close(); } catch {} }
+  if (loop.stream) { try { loop.stream.getTracks().forEach((t) => t.stop()); } catch {} }
+  loop.stream = null;
+  resetMicMeter();
+  if (reason !== 'restart') stopSpeaking();
+  const el = $('#aiLiveBadge');
+  if (el) el.classList.remove('online');
+  const hint = $('#aiLoopHint');
+  if (hint) {
+    const why = (reason === 'ended' || reason === 'call ended') ? 'Call khatam — conversation loop band.'
+      : reason === 'user' ? 'Loop user ne band kiya.'
+      : reason === 'restart' ? 'Loop restart ho raha hai…'
+      : reason ? `Loop band (${reason}).`
+      : 'Auto conversation loop idle.';
+    hint.textContent = why;
+  }
+  if (reason !== 'restart' && el) {
+    const call = (cachedCalls || []).find((c) => c.id === activeAiCallId);
+    el.textContent = call ? call.status : 'idle';
+  }
+}
+function maybeAutoAttachAiLoop(calls) {
+  if (aiLoop) return;
+  if (localStorage.getItem('db_ai_auto_bulk') !== '1') return;
+  const live = (calls || [])
+    .filter((c) => c.source === 'ai_bulk' && ['calling', 'active'].includes(c.status) && !aiAutoTried.has(c.id))
+    .sort((a, b) => b.id - a.id)[0];
+  if (!live) return;
+  aiAutoTried.add(live.id);
+  activeAiCallId = live.id;
+  lastCallId = live.id;
+  localStorage.setItem('db_ai_call', String(live.id));
+  lastTranscriptKey = '';
+  history = [];
+  localStorage.setItem('db_history', '[]');
+  renderTranscript([]);
+  updateAiCallStatusUI(live);
+  toast(`Bulk AI call #${live.id} (${live.number}) — auto conversation loop attach ho gaya.`, 4000);
+  startAiConversationLoop(live.id);
+}
+const aiAutoLoopEl = $('#aiAutoLoop');
+if (aiAutoLoopEl) {
+  aiAutoLoopEl.checked = localStorage.getItem('db_ai_auto_bulk') === '1';
+  aiAutoLoopEl.addEventListener('change', () => {
+    localStorage.setItem('db_ai_auto_bulk', aiAutoLoopEl.checked ? '1' : '0');
+    toast(aiAutoLoopEl.checked ? 'Bulk AI calls par auto conversation loop on.' : 'Bulk AI auto loop off.');
+  });
 }
 
 $('#aiReplyBtn')?.addEventListener('click', async () => {
@@ -906,6 +1329,8 @@ async function callWithAi() {
   if (!ensureRoom()) return;
   const number = $('#aiCallNumber').value.trim();
   if (!number) return toast('Phone number daalein');
+  stopAiConversationLoop('restart');
+  stopSpeaking();
   await loadSettings();
   await saveAiSettings(false);
   try {
@@ -921,19 +1346,17 @@ async function callWithAi() {
     history = [];
     localStorage.setItem('db_history', '[]');
     renderTranscript([]);
-    const greeting = $('#aiGreeting').value.trim();
-    if (greeting) {
-      pushHistory('ai', greeting);
-      speak(greeting, $('#aiCallLanguage').value);
-    }
     updateAiCallStatusUI({ id: j.callId, number, name: $('#aiCallName').value.trim(), sim_slot: Number($('#aiCallSim').value), status: 'calling', created_at: Date.now(), duration_sec: 0 });
     toast('AI call shuru — callId ' + j.callId);
+    startAiConversationLoop(j.callId).catch((e) => toast('AI loop error: ' + e.message, 5000));
     refresh();
   } catch (e) { toast('Error: ' + e.message); }
 }
 $('#aiCallBtn')?.addEventListener('click', callWithAi);
 $('#aiEndBtn')?.addEventListener('click', async () => {
   if (!ensureRoom()) return;
+  stopAiConversationLoop('user');
+  stopSpeaking();
   try {
     await api('/api/calls/end', { method: 'POST', body: JSON.stringify({ roomId: currentRoom, callId: activeAiCallId || lastCallId }) });
     toast('AI call end command bheja gaya');
@@ -946,23 +1369,32 @@ function updateAiCallStatusUI(call) {
   if (!st || !call) return;
   const live = ['calling', 'active'].includes(call.status);
   st.className = 'call-status ' + (live ? 'ringing' : 'ended');
-  if (live) st.textContent = `AI Call in progress — ${call.number}${call.name ? ' · ' + call.name : ''} (${call.status})`;
+  if (live) st.textContent = `AI Call in progress — ${call.number}${call.name ? ' · ' + call.name : ''} (${call.status})${aiLoop && aiLoop.active ? ' · ' + (aiLoop.phase || 'live') : ''}`;
   else st.textContent = `AI call ${call.status} · ${fmtDur(call.duration_sec || 0)}${call.number ? ' · ' + call.number : ''}`;
-  if ($('#aiLiveBadge')) $('#aiLiveBadge').textContent = call.status;
+  if ($('#aiLiveBadge') && !(aiLoop && aiLoop.active)) $('#aiLiveBadge').textContent = call.status;
   if ($('#aiLiveCallInfo')) $('#aiLiveCallInfo').textContent = `${call.number || ''}${call.name ? ' · ' + call.name : ''} · SIM ${call.sim_slot || 1} · ${fmtTime(call.created_at)}`;
 }
 function updateAiLiveStatus(calls) {
+  if (aiLoop && aiLoop.active) {
+    const liveCall = (calls || []).find((c) => c.id === aiLoop.callId);
+    if (!liveCall || isAiCallFinal(liveCall.status)) stopAiConversationLoop('call ended');
+  }
   if (!activeAiCallId) {
-    if ($('#aiLiveBadge')) $('#aiLiveBadge').textContent = 'idle';
-    const st = $('#aiCallStatus');
-    if (st && !st.classList.contains('ringing')) { st.className = 'call-status'; st.textContent = 'Idle — number daal kar Call with AI dabayein.'; }
+    maybeAutoAttachAiLoop(calls);
+    if (!aiLoop) {
+      if ($('#aiLiveBadge')) $('#aiLiveBadge').textContent = 'idle';
+      const st = $('#aiCallStatus');
+      if (st && !st.classList.contains('ringing')) { st.className = 'call-status'; st.textContent = 'Idle — number daal kar Call with AI dabayein.'; }
+    }
     return;
   }
   const call = calls.find((c) => c.id === activeAiCallId);
   if (call) {
+    if (isAiCallFinal(call.status) && aiLoop) stopAiConversationLoop('call ended');
     updateAiCallStatusUI(call);
-    if (['calling', 'active'].includes(call.status)) syncCallTranscript(call.id);
+    if (['calling', 'active'].includes(call.status) && !aiLoop) syncCallTranscript(call.id);
   }
+  maybeAutoAttachAiLoop(calls);
 }
 function renderAiRecorded(calls) {
   const list = calls.filter((c) => c.ai_mode || c.source === 'ai' || c.source === 'ai_bulk');
